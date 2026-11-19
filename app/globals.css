@@ -121,7 +121,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .device-actions { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--border); padding-top: 12px; }
 .err { color: var(--red); font-size: 12px; margin-top: 4px; word-break: break-word; }
 
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; overflow-x: auto; }
+.tabs button { white-space: nowrap; flex-shrink: 0; }
 .tabs button { background: none; border: 0; padding: 9px 14px; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button.active { color: var(--primary); border-color: var(--primary); }
 
@@ -139,6 +140,53 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .code-cell { font-weight: 700; text-align: center; padding: 6px 4px; font-size: 12px; }
 .code-P { color: var(--green); } .code-A { color: var(--red); } .code-HD, .code-MO { color: var(--amber); } .code-H, .code-WO { color: var(--primary); }
+
+/* ---- Biomax-style printable monthly reports ---- */
+.rpt { background: #fff; color: #111; border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 18px 10px; overflow-x: auto; }
+.rpt-head { text-align: center; position: relative; padding-bottom: 12px; margin-bottom: 10px; border-bottom: 1px solid #333; }
+.rpt-company { font-size: 13px; color: #444; }
+.rpt-title { font-size: 16px; font-weight: 700; }
+.rpt-period { font-size: 13px; margin-top: 2px; }
+.rpt-gen { text-align: right; font-weight: 700; font-size: 12.5px; margin-top: 6px; }
+.rpt-grid { width: 100%; border-collapse: collapse; font-size: 10.5px; table-layout: auto; }
+.rpt-grid th, .rpt-grid td { border: 1px solid #c9ccd3; padding: 2px 3px; white-space: nowrap; text-align: left; position: static; background: none; color: #111; text-transform: none; letter-spacing: 0; font-size: 10.5px; }
+.rpt-grid th { font-weight: 700; }
+.rpt-grid tbody tr:hover { background: none; }
+.rpt-label { width: 70px; font-weight: 600; }
+.rpt-dept td { font-size: 13px !important; padding: 6px 8px !important; }
+.rpt-emp td { font-size: 13px !important; padding: 6px 8px !important; }
+.rpt-total { font-weight: 700; background: #f5f6f8 !important; }
+.rpt-sun { color: #b3261e !important; }
+.rpt-dim { color: #aaa !important; }
+.rpt-duration td { font-size: 9.5px; line-height: 1.25; white-space: normal; }
+.rpt-grid .rpt-label { white-space: nowrap; }
+.rpt-shift { margin-left: 48px; font-size: 11.5px; color: #555; }
+.rpt-summary td, .rpt-summary th { font-size: 11px; padding: 4px 6px; }
+.rpt-summary .num { text-align: right; font-variant-numeric: tabular-nums; }
+.rpt-colhead th { background: #f5f6f8 !important; }
+.rpt-detailed th { white-space: normal !important; vertical-align: bottom; min-width: 42px; }
+.rpt-custom td, .rpt-custom th { font-size: 9.5px; padding: 2px 3px; }
+.rpt-cust-first td { border-top: 2px solid #8a8f9c !important; }
+.rpt-dept-title { text-align: center; font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+.rpt-matrix { width: auto; min-width: 70%; }
+.rpt-totals td { font-weight: 700; background: #f5f6f8 !important; }
+.rpt-foot { margin-top: 14px; font-weight: 700; font-size: 12.5px; }
+.rpt-note { font-size: 11px; color: #555; margin: 8px 0 0; }
+.rc { text-align: center !important; font-weight: 600; }
+.rc-P { color: #138a52 !important; } .rc-A { color: #c8352e !important; }
+.rc-HD { color: #a86a00 !important; } .rc-H, .rc-WO { color: #2357d6 !important; }
+.rc-HP, .rc-WOP { color: #6b3fd6 !important; } .rc-- { color: #aaa !important; }
+
+@media print {
+  @page { size: A4 landscape; margin: 8mm; }
+  .rpt { border: 0; padding: 0; overflow: visible; }
+  .rpt-grid thead { display: table-header-group; }
+  .rpt-emp, .rpt-keep { break-inside: avoid; }
+  .rpt-emp { break-after: avoid; }
+  .rpt-dept { break-after: avoid; }
+  .main:has(.rpt) .page-head, .main:has(.rpt) .rpt-note { display: none; }
+  .rpt-pagebreak { break-before: page; margin-top: 0 !important; }
+}
 
 @media print {
   .sidebar, .filters, .tabs, .page-head .row, .pager, .toast-wrap { display: none !important; }

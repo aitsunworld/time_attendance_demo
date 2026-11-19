@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { apiFetch, Field, StatusBadge, useToast, today } from "@/components/ui";
+import { PeriodWiseReport, SummaryReport, WorkDurationReport, DetailedReport, CustomizeReport, MatrixReport } from "@/components/MonthlyReports";
 
 export default function ReportsPage() {
   const [tab, setTab] = useState("daily");
@@ -21,11 +22,15 @@ export default function ReportsPage() {
       </div>
       <div className="tabs">
         <button className={tab === "daily" ? "active" : ""} onClick={() => setTab("daily")}>Daily attendance</button>
-        <button className={tab === "monthly" ? "active" : ""} onClick={() => setTab("monthly")}>Monthly summary</button>
-        <button className={tab === "register" ? "active" : ""} onClick={() => setTab("register")}>Muster roll</button>
+        <button className={tab === "summary" ? "active" : ""} onClick={() => setTab("summary")}>Monthly Summary</button>
+        <button className={tab === "period" ? "active" : ""} onClick={() => setTab("period")}>Monthly Period Wise</button>
+        <button className={tab === "duration" ? "active" : ""} onClick={() => setTab("duration")}>Monthly Work Duration</button>
+        <button className={tab === "detailed" ? "active" : ""} onClick={() => setTab("detailed")}>Monthly Detailed</button>
+        <button className={tab === "customize" ? "active" : ""} onClick={() => setTab("customize")}>Monthly Customize</button>
+        <button className={tab === "matrix" ? "active" : ""} onClick={() => setTab("matrix")}>Monthly Matrix</button>
       </div>
       {tab === "daily" && <Daily employees={employees} departments={departments} />}
-      {tab !== "daily" && <Monthly employees={employees} departments={departments} register={tab === "register"} />}
+      {tab !== "daily" && <MonthlyDetail key={tab} view={tab} employees={employees} departments={departments} />}
     </>
   );
 }
@@ -127,12 +132,13 @@ function Filters({ f, set, employees, departments }) {
   );
 }
 
-function Monthly({ employees, departments, register }) {
+// view: summary | period | duration (Biomax-style monthly reports)
+function MonthlyDetail({ employees, departments, view }) {
   const toast = useToast();
   const [f, setF] = useState({ month: today().slice(0, 7), department: "", employeeId: "" });
   const [data, setData] = useState(null);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const qs = new URLSearchParams({ type: "monthly", ...f }).toString();
+  const qs = new URLSearchParams({ type: "detail", ...f }).toString();
 
   useEffect(() => {
     let alive = true;
@@ -145,54 +151,24 @@ function Monthly({ employees, departments, register }) {
     return () => { alive = false; };
   }, [qs, toast]);
 
-  const days = data?.rows[0]?.days || [];
-
   return (
     <>
       <div className="filters">
         <Field label="Month"><input type="month" value={f.month} onChange={set("month")} /></Field>
         <Filters f={f} set={set} employees={employees} departments={departments} />
-        <a className="btn" href={`/api/reports?${qs}&format=csv`}>Export CSV</a>
-        <button className="btn" onClick={() => window.print()}>Print</button>
+        <a className="btn" href={`/api/reports?${qs}&view=${view}&format=csv`}>Export CSV</a>
+        <button className="btn primary" onClick={() => window.print()}>Print / Save PDF</button>
       </div>
-      {register && <p className="muted small">P = Present · A = Absent · HD = Half day · MO = Missing out punch · H = Holiday · WO = Weekly off</p>}
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Enroll</th><th>Name</th>
-              {register ? days.map((d) => <th key={d.date} className="code-cell">{d.date.slice(8)}</th>) : <><th>Department</th></>}
-              <th className="num">P</th><th className="num">HD</th><th className="num">MO</th><th className="num">A</th>
-              {!register && <><th className="num">Hol</th><th className="num">WO</th><th className="num">Late days</th><th className="num">Late total</th><th className="num">Hours</th><th className="num">OT</th></>}
-              <th className="num">Payable</th>
-            </tr>
-          </thead>
-          <tbody>
-            {!data && <tr><td colSpan={40} className="empty">Calculating…</td></tr>}
-            {data?.rows.length === 0 && <tr><td colSpan={40} className="empty">No employees</td></tr>}
-            {data?.rows.map((r) => (
-              <tr key={r.employee_id}>
-                <td className="mono">{r.enroll_no}</td>
-                <td><b>{r.name}</b></td>
-                {register ? r.days.map((d) => <td key={d.date} className={`code-cell code-${d.code}`}>{d.code}</td>) : <td>{r.department}</td>}
-                <td className="num">{r.present}</td>
-                <td className="num">{r.half_day}</td>
-                <td className="num">{r.missing_out}</td>
-                <td className="num">{r.absent}</td>
-                {!register && <>
-                  <td className="num">{r.holidays}</td>
-                  <td className="num">{r.weekly_off}</td>
-                  <td className="num">{r.late_days}</td>
-                  <td className="num mono">{r.total_late}</td>
-                  <td className="num mono">{r.total_hours}</td>
-                  <td className="num mono">{r.total_overtime}</td>
-                </>}
-                <td className="num"><b>{r.payable_days}</b></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {!data && <div className="card empty">Calculating…</div>}
+      {data && data.rows.length === 0 && <div className="card empty">No active employees for these filters</div>}
+      {data && data.rows.length > 0 && (
+        view === "period" ? <PeriodWiseReport data={data} />
+          : view === "duration" ? <WorkDurationReport data={data} />
+          : view === "detailed" ? <DetailedReport data={data} />
+          : view === "customize" ? <CustomizeReport data={data} />
+          : view === "matrix" ? <MatrixReport data={data} />
+            : <SummaryReport data={data} />
+      )}
     </>
   );
 }

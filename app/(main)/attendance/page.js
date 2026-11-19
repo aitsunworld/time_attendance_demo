@@ -1,10 +1,10 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { apiFetch, Modal, Field, useToast, today, monthStart, PunchType } from "@/components/ui";
+import { apiFetch, Modal, Field, useToast, today, PunchType } from "@/components/ui";
 
 export default function AttendancePage() {
   const toast = useToast();
-  const [f, setF] = useState({ from: monthStart(), to: today(), deviceId: "", q: "" });
+  const [f, setF] = useState({ from: today(), to: today(), deviceId: "", q: "" });
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [devices, setDevices] = useState([]);
