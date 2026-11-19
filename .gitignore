@@ -1,0 +1,9 @@
+node_modules/
+.next/
+data/
+bridge/*.exe
+punches.jsonl
+.next-test/
+.claude/
+*.log
+.env*

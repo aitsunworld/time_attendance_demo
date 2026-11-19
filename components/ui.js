@@ -1,0 +1,90 @@
+"use client";
+import { createContext, useCallback, useContext, useState } from "react";
+
+export async function apiFetch(url, { method = "GET", data } = {}) {
+  const res = await fetch(url, {
+    method,
+    headers: data ? { "Content-Type": "application/json" } : undefined,
+    body: data ? JSON.stringify(data) : undefined,
+    cache: "no-store",
+  });
+  if (res.status === 401 && typeof window !== "undefined" && !url.startsWith("/api/auth")) {
+    window.location.href = "/login";
+    return { ok: false, error: "Not authenticated" };
+  }
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    json = { ok: false, error: `HTTP ${res.status}` };
+  }
+  if (!res.ok && json.ok !== false) json.ok = false;
+  return json;
+}
+
+const ToastCtx = createContext(() => {});
+export const useToast = () => useContext(ToastCtx);
+
+export function ToastProvider({ children }) {
+  const [items, setItems] = useState([]);
+  const push = useCallback((message, type = "info") => {
+    const id = Math.random();
+    setItems((x) => [...x, { id, message, type }]);
+    setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), type === "error" ? 7000 : 4000);
+  }, []);
+  return (
+    <ToastCtx.Provider value={push}>
+      {children}
+      <div className="toast-wrap">
+        {items.map((t) => (
+          <div key={t.id} className={`toast ${t.type}`}>{t.message}</div>
+        ))}
+      </div>
+    </ToastCtx.Provider>
+  );
+}
+
+export function Modal({ title, onClose, children, footer, wide }) {
+  return (
+    <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" style={wide ? { maxWidth: 900 } : undefined}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button className="btn link" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function Field({ label, hint, children }) {
+  return (
+    <label className="field">
+      {label}
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+
+export function StatusBadge({ status }) {
+  const s = String(status || "");
+  const cls = s === "Present" ? "green" : s === "Absent" ? "red" : s === "Half Day" || s === "Missing Out" ? "amber" : s.startsWith("Holiday") || s === "Weekly Off" ? "blue" : "";
+  return <span className={`badge ${cls}`}>{s || "-"}</span>;
+}
+
+export function PunchType({ t }) {
+  if (!t) return <span className="muted">-</span>;
+  const cls = /In$/.test(t) ? "green" : /Out$/.test(t) ? "amber" : "blue";
+  return <span className={`badge ${cls}`}>{t}</span>;
+}
+
+export const today = () => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+
+export const monthStart = () => today().slice(0, 8) + "01";

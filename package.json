@@ -1,0 +1,19 @@
+{
+  "name": "biomax-attendance",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Biomax attendance management (multi-device) built on Next.js",
+  "scripts": {
+    "build:bridge": "powershell -NoProfile -ExecutionPolicy Bypass -File bridge/build.ps1",
+    "dev": "node app-server.js",
+    "prebuild": "node scripts/prebuild-check.js",
+    "build": "next build",
+    "start": "set NODE_ENV=production&& node app-server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.4.1",
+    "next": "^15.5.4",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  }
+}
