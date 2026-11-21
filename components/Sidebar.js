@@ -1,45 +1,57 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { apiFetch } from "./ui";
+import Icon from "./icons";
+import { APP_NAME } from "./brand";
 
-const NAV = [
-  { href: "/", label: "Dashboard", ico: "▦" },
-  { href: "/devices", label: "Devices", ico: "⌁" },
-  { href: "/employees", label: "Employees", ico: "☺" },
-  { href: "/attendance", label: "Attendance Logs", ico: "≡" },
-  { href: "/reports", label: "Reports", ico: "▤" },
-  { href: "/shifts", label: "Shifts & Holidays", ico: "◷" },
-  { href: "/users", label: "Users", ico: "⚿" },
-  { href: "/settings", label: "Settings", ico: "⚙" },
+export const NAV = [
+  { group: "Overview", items: [
+    { href: "/insights", label: "Insights", icon: "insights" },
+    { href: "/", label: "Live dashboard", icon: "dashboard" },
+  ] },
+  { group: "Workforce", items: [
+    { href: "/employees", label: "Employees", icon: "users" },
+    { href: "/shifts", label: "Shifts & holidays", icon: "clock" },
+  ] },
+  { group: "Attendance", items: [
+    { href: "/attendance", label: "Punch monitor", icon: "logs" },
+    { href: "/reports", label: "Reports", icon: "reports" },
+  ] },
+  { group: "Hardware", items: [
+    { href: "/devices", label: "Devices", icon: "devices" },
+  ] },
+  { group: "Administration", items: [
+    { href: "/users", label: "Login users", icon: "shield" },
+    { href: "/settings", label: "Settings", icon: "settings" },
+  ] },
 ];
 
-export default function Sidebar({ username, company }) {
+export const isActive = (href, path) => (href === "/" ? path === "/" : path.startsWith(href));
+
+export default function Sidebar({ company, open, onNavigate }) {
   const path = usePathname();
-  const logout = async () => {
-    await apiFetch("/api/auth", { method: "POST", data: { action: "logout" } });
-    window.location.href = "/login";
-  };
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar${open ? " open" : ""}`}>
       <div className="brand">
-        <span className="brand-mark">B</span>
-        <span>Biomax Attendance</span>
+        <span className="brand-mark">{APP_NAME[0]}</span>
+        <span>{APP_NAME}<small>Biometric attendance</small></span>
       </div>
       <nav className="nav">
-        {NAV.map((n) => {
-          const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
-          return (
-            <Link key={n.href} href={n.href} className={active ? "active" : ""}>
-              <span className="ico">{n.ico}</span>
-              {n.label}
-            </Link>
-          );
-        })}
+        {NAV.map((g) => (
+          <div className="nav-group" key={g.group}>
+            <div className="nav-label">{g.group}</div>
+            {g.items.map((n) => (
+              <Link key={n.href} href={n.href} className={isActive(n.href, path) ? "active" : ""} onClick={onNavigate}>
+                <span className="ico"><Icon name={n.icon} /></span>
+                {n.label}
+              </Link>
+            ))}
+          </div>
+        ))}
       </nav>
       <div className="side-foot">
-        <div style={{ color: "#fff", fontWeight: 600 }}>{company}</div>
-        <div>Signed in as {username} · <button onClick={logout}>Sign out</button></div>
+        <b>{company}</b>
+        Licensed workspace
       </div>
     </aside>
   );

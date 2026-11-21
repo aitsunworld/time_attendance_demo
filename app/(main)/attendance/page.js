@@ -22,6 +22,14 @@ export default function AttendancePage() {
     return () => clearTimeout(t);
   }, [load]);
   useEffect(() => {
+    // ?enroll=123 (from the employee page): that employee's punches over the last 90 days
+    const enroll = new URLSearchParams(window.location.search).get("enroll");
+    if (enroll) {
+      const d = new Date();
+      d.setDate(d.getDate() - 89);
+      const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      setF((x) => ({ ...x, from, q: enroll }));
+    }
     apiFetch("/api/devices").then((r) => r.ok && setDevices(r.devices));
     apiFetch("/api/employees").then((r) => r.ok && setEmployees(r.employees));
   }, []);

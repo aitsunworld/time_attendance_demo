@@ -88,3 +88,14 @@ export const today = () => {
 };
 
 export const monthStart = () => today().slice(0, 8) + "01";
+
+export const initials = (name) =>
+  String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("") || "?";
+
+// Reads/writes the URL query string for a page's filters without a navigation.
+export function setQuery(obj) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(obj)) if (v !== "" && v !== undefined && v !== null) p.set(k, v);
+  const qs = p.toString();
+  window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
+}

@@ -2,6 +2,8 @@ import { api, body, badRequest } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { deviceCommand, uploadEmployee } from "@/lib/devices";
 import { employeeFields, devicePin } from "@/lib/validate";
+import { decodeVerify } from "@/lib/punch";
+import { monthlySummary } from "@/lib/reports";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +13,22 @@ const getEmp = (id) => {
   return e;
 };
 
+// Profile: employee, manager, reportees, this month's attendance summary and recent punches
+export const GET = api(async (req, { id }) => {
+  const db = getDb();
+  const e = db.prepare(`SELECT e.*, s.name AS shift_name, s.start_time, s.end_time, m.name AS manager_name, m.enroll_no AS manager_code
+    FROM employees e LEFT JOIN shifts s ON s.id=e.shift_id LEFT JOIN employees m ON m.id=e.reporting_manager_id WHERE e.id=?`).get(Number(id));
+  if (!e) throw badRequest("Employee not found");
+  const reportees = db.prepare("SELECT id, enroll_no, name, designation FROM employees WHERE reporting_manager_id=? ORDER BY name").all(e.id);
+  const recent = db.prepare(`SELECT l.id, l.punch_time, l.verify_mode, l.source, d.name AS device_name FROM attendance_logs l
+    LEFT JOIN devices d ON d.id=l.device_id WHERE l.enroll_no=? ORDER BY l.punch_time DESC LIMIT 12`).all(e.enroll_no)
+    .map((r) => ({ ...r, verify: decodeVerify(r.verify_mode) }));
+  const d = new Date();
+  const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  const sum = e.active ? monthlySummary({ month, employeeId: e.id }).rows[0] || null : null;
+  return { ok: true, employee: e, reportees, recent, month, summary: sum };
+});
+
 const deviceIdsOf = (b) => (Array.isArray(b.deviceIds) ? b.deviceIds : []).map(Number).filter(Boolean);
 
 // Body may include deviceIds: [..] and device_password to also update the user on those devices.
@@ -19,8 +37,9 @@ export const PUT = api(async (req, { id }) => {
   const f = employeeFields(b);
   const pin = devicePin(b);
   getDb().prepare(`UPDATE employees SET enroll_no=@enroll_no, name=@name, card_no=@card_no, department=@department,
-    designation=@designation, phone=@phone, email=@email, shift_id=@shift_id, join_date=@join_date, active=@active
-    WHERE id=@id`).run({ ...f, id: Number(id) });
+    designation=@designation, phone=@phone, email=@email, shift_id=@shift_id, join_date=@join_date, active=@active,
+    branch=@branch, category=@category, location=@location, gender=@gender, reporting_manager_id=@reporting_manager_id
+    WHERE id=@id`).run({ ...f, id: Number(id), reporting_manager_id: f.reporting_manager_id === Number(id) ? null : f.reporting_manager_id });
   const ids = deviceIdsOf(b);
   const devices = ids.length ? await uploadEmployee(ids, f, pin) : [];
   return { ok: true, devices };

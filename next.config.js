@@ -3,4 +3,5 @@ module.exports = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   serverExternalPackages: ["better-sqlite3"],
   poweredByHeader: false,
+  devIndicators: false,
 };
