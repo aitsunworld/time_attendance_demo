@@ -424,3 +424,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .dropzone { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px; border: 2px dashed var(--border-strong); border-radius: var(--radius); color: var(--muted); cursor: pointer; text-align: center; }
 .dropzone:hover { border-color: var(--primary); color: var(--primary); }
 .dropzone input { display: none; }
+
+/* Phone: keep KPI tiles and segmented controls tidy */
+.kpi-mid svg { max-width: 45%; }
+.seg button { white-space: nowrap; }
+@media (max-width: 640px) {
+  .kpi-mid svg { display: none; }
+  .kpi .value { font-size: 24px; }
+  .seg { max-width: 100%; overflow-x: auto; }
+}
+.page-head > * { max-width: 100%; min-width: 0; }
+.page-head .row > .seg { min-width: 0; }
