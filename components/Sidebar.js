@@ -25,7 +25,6 @@ export const NAV = [
   ] },
   { group: "Hardware", items: [
     { href: "/devices", label: "Devices", icon: "devices" },
-    { href: "/integrations", label: "Integrations", icon: "refresh" },
   ] },
   { group: "Administration", items: [
     { href: "/users", label: "Login users", icon: "shield" },
@@ -33,7 +32,10 @@ export const NAV = [
   ] },
 ];
 
-export const isActive = (href, path) => (href === "/" ? path === "/" : path.startsWith(href));
+// Routes without their own sidebar link highlight (and title) the item they belong to.
+const ALIASES = { "/settings": ["/integrations"] };
+export const isActive = (href, path) =>
+  href === "/" ? path === "/" : path.startsWith(href) || (ALIASES[href] || []).some((a) => path.startsWith(a));
 
 export default function Sidebar({ company, open, onNavigate }) {
   const path = usePathname();
