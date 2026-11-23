@@ -42,6 +42,15 @@ Sync logs, Re-download all logs) work for them too.
 
 ## Features
 
+- **Insights** (`/insights`): attendance rate, punctuality, working hours, arrival time, absences and overtime with
+  change vs the previous period; daily trend, breakdown by branch / department / location / category, arrival-time
+  histogram, weekday × hour punch heatmap, verification-method mix, device activity, and people lists (most late,
+  most absent, absence streaks, overtime, perfect record). Filters are kept in the URL so a view can be shared.
+- **Employee directory**: filter by code, name, branch, department, category, location and status; sortable,
+  paginated; profile side panel (this month at a glance, team, recent punches); bulk assign branch / department /
+  category / location / shift / reporting manager; CSV import (same columns as the export) and export.
+- Light and dark theme, quick employee search (Ctrl K), works on phone screens.
+
 - Dashboard: present / absent / late today, live punch feed, device status, 7-day trend
 - Devices: add / edit / remove, test connection, sync logs, re-download all logs, import users,
   sync clock, clear device logs, per-device activity history, clock-drift warning, scheduled auto-sync
@@ -49,6 +58,11 @@ Sync logs, Re-download all logs) work for them too.
 - Attendance logs: filter by date / device / employee, manual punches, delete, CSV export
 - Reports: daily (in, out, hours, late, early-out, overtime, status), monthly summary, muster roll, CSV & print
 - Shifts (grace, early-out allowance, half-day threshold), holidays, weekly offs
+
+## Demo data
+
+`npm run seed:demo` fills an **empty** database with 84 employees in 3 branches, 3 devices and ~60 days of punches,
+so the UI can be tried without terminals. It refuses to run on a database that already has employees.
 
 ## Configuration
 

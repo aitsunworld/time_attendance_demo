@@ -88,3 +88,26 @@ export const today = () => {
 };
 
 export const monthStart = () => today().slice(0, 8) + "01";
+
+export const initials = (name) =>
+  String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("") || "?";
+
+// Reads/writes the URL query string for a page's filters without a navigation.
+export function setQuery(obj) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(obj)) if (v !== "" && v !== undefined && v !== null) p.set(k, v);
+  const qs = p.toString();
+  window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
+}
+
+// "2026-11-23 09:12:05" -> { rel: "5 min ago", abs: "Mon 23 Nov, 09:12" }
+export function when(ts) {
+  if (!ts) return { rel: "Never", abs: "" };
+  const d = new Date(String(ts).replace(" ", "T"));
+  if (isNaN(d)) return { rel: String(ts), abs: String(ts) };
+  const s = Math.round((Date.now() - d.getTime()) / 1000);
+  const rel = s < 0 ? "just now" : s < 45 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago`
+    : s < 86400 ? `${Math.round(s / 3600)} h ago` : s < 86400 * 7 ? `${Math.round(s / 86400)} d ago` : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const abs = d.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return { rel, abs };
+}
