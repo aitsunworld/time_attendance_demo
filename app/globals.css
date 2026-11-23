@@ -524,3 +524,32 @@ input:disabled, select:disabled, textarea:disabled { background: var(--hover); c
 .bio-dev { padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
 @media (max-width: 520px) { .bio-summary { grid-template-columns: 1fr 1fr; } .doc-item { flex-wrap: wrap; } }
 .ms-L, .ms-HL { background: var(--violet); }
+
+/* ===== Integrations ===================================================== */
+.connector { display: flex; flex-direction: column; gap: 12px; }
+.connector > .btn { align-self: flex-start; }
+.dev-ic.zkteco { background: var(--amber-soft); color: var(--amber); }
+.dev-ic.biomax { background: var(--violet-soft); color: var(--violet); }
+.conn-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.conn-stats button { display: grid; gap: 1px; text-align: left; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font: inherit; color: var(--text); cursor: pointer; }
+.conn-stats button:hover { border-color: var(--primary); }
+.conn-stats b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.conn-stats span { font-size: 12px; color: var(--muted); }
+.conn-notes { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--text-2); }
+.fleet-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 16px; }
+.fleet-table td { padding-top: 9px; padding-bottom: 9px; vertical-align: middle; }
+.fleet-err { display: block; color: var(--red); font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 230px; }
+.fleet-err svg { vertical-align: -2px; margin-right: 4px; }
+.switch { position: relative; display: inline-block; width: 36px; height: 20px; cursor: pointer; }
+.switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--border-strong); transition: background .15s; }
+.switch span::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.switch input:checked + span { background: var(--green); }
+.switch input:checked + span::after { transform: translateX(16px); }
+.switch input:focus-visible + span { outline: 3px solid var(--primary-soft); }
+.bulk-add td { padding: 6px; }
+.bulk-add input, .bulk-add select { padding: 6px 8px; width: 100%; min-width: 70px; }
+.progress { height: 6px; border-radius: 999px; background: var(--hover); overflow: hidden; }
+.progress div { height: 100%; background: var(--primary); transition: width .2s; }
+.icon-btn:disabled { opacity: .45; cursor: not-allowed; }
+.fleet-table th, .fleet-table td { padding-left: 10px; padding-right: 10px; }

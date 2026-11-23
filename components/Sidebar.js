@@ -25,6 +25,7 @@ export const NAV = [
   ] },
   { group: "Hardware", items: [
     { href: "/devices", label: "Devices", icon: "devices" },
+    { href: "/integrations", label: "Integrations", icon: "refresh" },
   ] },
   { group: "Administration", items: [
     { href: "/users", label: "Login users", icon: "shield" },
