@@ -555,3 +555,36 @@ input:disabled, select:disabled, textarea:disabled { background: var(--hover); c
 .fleet-table th, .fleet-table td { padding-left: 10px; padding-right: 10px; }
 .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .section-head p { margin: 4px 0 0; color: var(--muted); }
+
+/* ===== Shifts & roster =================================================== */
+.shift-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.shift-grid .card + .card { margin-top: 0; }
+.shift-card { border-top: 4px solid var(--border); }
+.shift-bar { position: relative; height: 10px; border-radius: 5px; background: var(--hover); margin: 14px 0 30px; }
+.shift-bar > span { position: absolute; top: 0; bottom: 0; border-radius: 5px; }
+.shift-bar > i { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--border-strong); }
+.shift-bar-axis { position: absolute; top: 13px; left: 0; right: 0; display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--border-strong); cursor: pointer; }
+.swatch.on { box-shadow: 0 0 0 2px var(--text); }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.day-pill { border: 1px solid var(--border-strong); background: var(--panel); color: var(--text-2); border-radius: 999px; padding: 5px 12px; font: inherit; font-weight: 550; cursor: pointer; }
+.day-pill.on { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+.roster-wrap { max-height: 70vh; }
+.roster { border-collapse: separate; border-spacing: 0; }
+.roster th, .roster td { padding: 6px; border-bottom: 1px solid var(--border); }
+.roster .roster-emp { position: sticky; left: 0; background: var(--panel); z-index: 2; min-width: 210px; border-right: 1px solid var(--border); }
+.roster thead .roster-emp { z-index: 3; background: var(--panel-2); }
+.roster-day { text-align: center; min-width: 58px; cursor: pointer; line-height: 1.2; }
+.roster-day span { display: block; font-size: 11px; }
+.roster-day b { font-size: 15px; color: var(--text); }
+.roster-day small { display: block; color: var(--red); font-size: 10px; }
+.roster-day.today b { color: var(--primary); }
+.roster-day.wo, .roster-cell.wo { background: color-mix(in srgb, var(--hover) 70%, transparent); }
+.roster-day.hol, .roster-cell.hol { background: color-mix(in srgb, var(--red-soft) 60%, transparent); }
+.roster-cell { text-align: center; cursor: pointer; }
+.roster-cell:hover { outline: 1px solid var(--border-strong); outline-offset: -2px; }
+.roster-cell.sel { outline: 2px solid var(--primary); outline-offset: -2px; background: var(--primary-soft); }
+.rchip { display: inline-block; min-width: 40px; padding: 3px 6px; border-radius: 6px; font-size: 11.5px; font-weight: 700; color: #fff; }
+.rchip.faded { background: transparent; border: 1.5px dashed; font-weight: 600; opacity: .85; }
+.rchip.off { background: var(--border-strong); color: var(--text-2); }
+.rchip.ghost { background: none; color: var(--muted); font-weight: 500; }

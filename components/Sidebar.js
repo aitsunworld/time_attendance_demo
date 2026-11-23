@@ -13,7 +13,7 @@ export const NAV = [
   ] },
   { group: "Workforce", items: [
     { href: "/employees", label: "Employees", icon: "users" },
-    { href: "/shifts", label: "Shifts & holidays", icon: "clock" },
+    { href: "/shifts", label: "Shifts & roster", icon: "clock" },
   ] },
   { group: "Attendance", items: [
     { href: "/attendance", label: "Punch monitor", icon: "logs" },
