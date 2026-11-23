@@ -498,3 +498,29 @@ tr.fresh td { animation: fresh 2.5s ease-out; }
 .kind-opt.on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
 .nav .pill.warn { background: var(--amber-soft); color: var(--amber); }
 input:disabled, select:disabled, textarea:disabled { background: var(--hover); color: var(--muted); cursor: not-allowed; }
+
+/* ===== Employee documents & biometrics ================================= */
+.drawer-tabs { margin: 14px -20px -20px; padding: 0 20px; border-bottom: 0; }
+.drawer-tabs button { padding-bottom: 12px; }
+.icon-btn.sm { width: 30px; height: 30px; }
+.icon-btn.danger { color: var(--red); }
+.empty-mini { display: grid; justify-items: center; gap: 4px; text-align: center; padding: 28px 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--muted); }
+.empty-mini b { color: var(--text); }
+.inline-form { margin-bottom: 14px; background: var(--panel-2); box-shadow: none; }
+.inline-form label.field { margin-top: 0; }
+.inline-form > label.field { margin-top: 12px; }
+.doc-list { display: grid; gap: 10px; }
+.doc-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.doc-ic { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); flex-shrink: 0; }
+.doc-main { flex: 1; min-width: 0; }
+.doc-main b { font-weight: 600; }
+.doc-actions { display: flex; gap: 4px; flex-shrink: 0; }
+.bio-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.bio-summary > div { display: grid; gap: 2px; padding: 10px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; }
+.mod-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); font-size: 13px; font-weight: 500; }
+.mod-chip b { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 600; }
+.mod-chip.sm { padding: 2px 8px; font-size: 12px; }
+.bio-devices { display: grid; gap: 10px; }
+.bio-dev { padding: 12px; border: 1px solid var(--border); border-radius: 10px; }
+@media (max-width: 520px) { .bio-summary { grid-template-columns: 1fr 1fr; } .doc-item { flex-wrap: wrap; } }
+.ms-L, .ms-HL { background: var(--violet); }

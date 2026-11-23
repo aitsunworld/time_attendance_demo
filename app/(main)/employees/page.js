@@ -4,6 +4,7 @@ import Link from "next/link";
 import { apiFetch, Modal, Field, useToast, setQuery, initials, StatusBadge } from "@/components/ui";
 import { avatarColor } from "@/components/Topbar";
 import Icon from "@/components/icons";
+import { DocumentsPanel, BiometricsPanel } from "@/components/EmployeeExtras";
 
 const EMPTY = { enroll_no: "", name: "", department: "", designation: "", phone: "", email: "", shift_id: "", join_date: "", active: 1,
   branch: "", category: "", location: "", gender: "", reporting_manager_id: "" };
@@ -29,6 +30,7 @@ export default function EmployeesPage() {
   const [pushing, setPushing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [profileTab, setProfileTab] = useState("overview");
   const [importing, setImporting] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [rowMenu, setRowMenu] = useState(null);
@@ -167,7 +169,7 @@ export default function EmployeesPage() {
               </td></tr>
             )}
             {data?.employees.map((e) => (
-              <tr key={e.id} className={marked.has(e.id) ? "sel" : ""} onClick={() => setProfile(e.id)} style={{ cursor: "pointer" }}>
+              <tr key={e.id} className={marked.has(e.id) ? "sel" : ""} onClick={() => { setProfileTab("overview"); setProfile(e.id); }} style={{ cursor: "pointer" }}>
                 <td onClick={(ev) => ev.stopPropagation()}><input type="checkbox" checked={marked.has(e.id)} onChange={() => toggle(e)} aria-label={`Select ${e.name}`} /></td>
                 <td>
                   <div className="person">
@@ -192,6 +194,8 @@ export default function EmployeesPage() {
                         <button onClick={() => { setRowMenu(null); setEditing({ ...e, shift_id: e.shift_id || "", reporting_manager_id: e.reporting_manager_id || "" }); }}><Icon name="edit" size={16} />Edit details</button>
                         <button onClick={() => { setRowMenu(null); setPushing(e); }}><Icon name="fingerprint" size={16} />Device actions</button>
                         <Link href={`/attendance?enroll=${e.enroll_no}`}><Icon name="logs" size={16} />Punch history</Link>
+                        <button onClick={() => { setRowMenu(null); setProfileTab("documents"); setProfile(e.id); }}><Icon name="reports" size={16} />Documents</button>
+                        <button onClick={() => { setRowMenu(null); setProfileTab("bio"); setProfile(e.id); }}><Icon name="shield" size={16} />Bio details</button>
                         <div className="sep" />
                         <button onClick={() => { setRowMenu(null); setDeleting(e); }} style={{ color: "var(--red)" }}><Icon name="trash" size={16} />Delete</button>
                       </div>
@@ -207,7 +211,7 @@ export default function EmployeesPage() {
       {data && <Pager data={data} setPage={setPage} pageSize={pageSize} setPageSize={(n) => { setPageSize(n); setPage(1); }} />}
 
       {profile && (
-        <Profile id={profile} onClose={() => { setProfile(null); const p = new URLSearchParams(window.location.search); if (p.has("open")) { p.delete("open"); window.history.replaceState(null, "", `?${p}`); } }}
+        <Profile id={profile} tab={profileTab} setTab={setProfileTab} onClose={() => { setProfile(null); const p = new URLSearchParams(window.location.search); if (p.has("open")) { p.delete("open"); window.history.replaceState(null, "", `?${p}`); } }}
           onEdit={(e) => setEditing({ ...e, shift_id: e.shift_id || "", reporting_manager_id: e.reporting_manager_id || "" })}
           onDevices={(e) => setPushing(e)} onOpen={setProfile} />
       )}
@@ -271,10 +275,12 @@ function Pager({ data, setPage, pageSize, setPageSize }) {
 }
 
 // Side panel with the employee's details, this month and recent punches.
-function Profile({ id, onClose, onEdit, onDevices, onOpen }) {
+function Profile({ id, tab, setTab, onClose, onEdit, onDevices, onOpen }) {
   const [d, setD] = useState(null);
+  const [docCount, setDocCount] = useState(null);
   useEffect(() => {
     setD(null);
+    setDocCount(null);
     apiFetch(`/api/employees/${id}`).then((r) => setD(r.ok ? r : { error: r.error }));
   }, [id]);
   useEffect(() => {
@@ -309,10 +315,19 @@ function Profile({ id, onClose, onEdit, onDevices, onOpen }) {
               <Link className="btn sm" href={`/attendance?enroll=${e.enroll_no}`}><Icon name="logs" size={14} />All punches</Link>
             </div>
           )}
+          {e && (
+            <div className="tabs drawer-tabs" role="tablist">
+              {[["overview", "Overview"], ["documents", `Documents${docCount !== null ? ` (${docCount})` : ""}`], ["bio", "Bio details"]].map(([k, l]) => (
+                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{l}</button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="drawer-body">
           {d?.error && <p className="err">{d.error}</p>}
-          {e && (
+          {e && tab === "documents" && <DocumentsPanel employeeId={e.id} onCount={setDocCount} />}
+          {e && tab === "bio" && <BiometricsPanel employeeId={e.id} />}
+          {e && tab === "overview" && (
             <>
               {s && (
                 <>
@@ -328,7 +343,7 @@ function Profile({ id, onClose, onEdit, onDevices, onOpen }) {
                   </div>
                   <div className="legend small" style={{ marginTop: 8 }}>
                     <span><i style={{ background: "var(--green)" }} />Present</span><span><i style={{ background: "var(--red)" }} />Absent</span>
-                    <span><i style={{ background: "var(--amber)" }} />Half / missed out</span><span><i style={{ background: "var(--border-strong)" }} />Off / holiday</span>
+                    <span><i style={{ background: "var(--amber)" }} />Half / missed out</span><span><i style={{ background: "var(--violet)" }} />Leave</span><span><i style={{ background: "var(--border-strong)" }} />Off / holiday</span>
                   </div>
                 </>
               )}
