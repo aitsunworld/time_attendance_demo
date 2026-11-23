@@ -1,8 +1,10 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import Icon from "./icons";
 import { APP_NAME } from "./brand";
+import { apiFetch } from "./ui";
 
 export const NAV = [
   { group: "Overview", items: [
@@ -17,6 +19,10 @@ export const NAV = [
     { href: "/attendance", label: "Punch monitor", icon: "logs" },
     { href: "/reports", label: "Reports", icon: "reports" },
   ] },
+  { group: "Requests", items: [
+    { href: "/leave", label: "Leave", icon: "calendar", count: "leave" },
+    { href: "/regularization", label: "Regularization", icon: "edit", count: "regularization" },
+  ] },
   { group: "Hardware", items: [
     { href: "/devices", label: "Devices", icon: "devices" },
   ] },
@@ -30,6 +36,15 @@ export const isActive = (href, path) => (href === "/" ? path === "/" : path.star
 
 export default function Sidebar({ company, open, onNavigate }) {
   const path = usePathname();
+  // pending approvals shown as badges; refreshed on navigation, after decisions and every minute
+  const [pending, setPending] = useState({});
+  useEffect(() => {
+    const load = () => apiFetch("/api/approvals").then((r) => r.ok && setPending(r));
+    load();
+    window.addEventListener("approvals-changed", load);
+    const t = setInterval(load, 60000);
+    return () => { window.removeEventListener("approvals-changed", load); clearInterval(t); };
+  }, [path]);
   return (
     <aside className={`sidebar${open ? " open" : ""}`}>
       <div className="brand">
@@ -44,6 +59,7 @@ export default function Sidebar({ company, open, onNavigate }) {
               <Link key={n.href} href={n.href} className={isActive(n.href, path) ? "active" : ""} onClick={onNavigate}>
                 <span className="ico"><Icon name={n.icon} /></span>
                 {n.label}
+                {n.count && pending[n.count] > 0 && <span className="pill warn" title={`${pending[n.count]} pending`}>{pending[n.count]}</span>}
               </Link>
             ))}
           </div>
