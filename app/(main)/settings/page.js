@@ -1,10 +1,32 @@
 "use client";
 import { useEffect, useState } from "react";
-import { apiFetch, Field, useToast } from "@/components/ui";
+import { apiFetch, Field, useToast, setQuery } from "@/components/ui";
+import IntegrationsPanel from "@/components/IntegrationsPanel";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+const TABS = [["general", "General"], ["integrations", "Integrations"]];
+
 export default function SettingsPage() {
+  const [tab, setTab] = useState(null);
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    setTab(TABS.some(([k]) => k === t) ? t : "general");
+  }, []);
+  const choose = (k) => { setTab(k); setQuery(k === "general" ? {} : { tab: k }); };
+  return (
+    <>
+      <div className="page-head"><div><h1>Settings</h1><p>System preferences and connected biometric devices.</p></div></div>
+      <div className="tabs" role="tablist">
+        {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "active" : ""} onClick={() => choose(k)}>{l}</button>)}
+      </div>
+      {tab === "general" && <GeneralSettings />}
+      {tab === "integrations" && <IntegrationsPanel embedded />}
+    </>
+  );
+}
+
+function GeneralSettings() {
   const toast = useToast();
   const [data, setData] = useState(null);
   const [s, setS] = useState(null);
@@ -39,8 +61,6 @@ export default function SettingsPage() {
 
   return (
     <>
-      <div className="page-head"><div><h1>Settings</h1></div></div>
-
       <div className="card">
         <h2>General</h2>
         <div className="form-grid">

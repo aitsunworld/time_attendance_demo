@@ -553,3 +553,5 @@ input:disabled, select:disabled, textarea:disabled { background: var(--hover); c
 .progress div { height: 100%; background: var(--primary); transition: width .2s; }
 .icon-btn:disabled { opacity: .45; cursor: not-allowed; }
 .fleet-table th, .fleet-table td { padding-left: 10px; padding-right: 10px; }
+.section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.section-head p { margin: 4px 0 0; color: var(--muted); }
