@@ -112,7 +112,7 @@ function Body({ d, f, set }) {
           spark={workTrend.map((t) => (t.present ? 100 - (t.late / t.present) * 100 : null))} hint={`${c.late} late arrivals`} />
         <Kpi label="Avg. working hours" value={c.avgWorkMinutes} format={hm} prev={p.avgWorkMinutes} higherIsGood hint="per completed day" />
         <Kpi label="Avg. arrival" value={c.avgIn || "–"} raw prevText={p.avgIn} hint={d.commonShiftStart ? `Most shifts start ${d.commonShiftStart}` : ""} />
-        <Kpi label="Absent days" value={c.absent} prev={p.absent} spark={workTrend.map((t) => t.absent)} sparkColor="var(--series-2)" hint={`${c.missingOut} missed punch-outs`} />
+        <Kpi label="Absent days" value={c.absent} prev={p.absent} spark={workTrend.map((t) => t.absent)} sparkColor="var(--series-2)" hint={c.leaveDays ? `excl. ${c.leaveDays} approved leave day${c.leaveDays === 1 ? "" : "s"}` : `${c.missingOut} missed punch-outs`} />
         <Kpi label="Overtime" value={c.overtimeMinutes} format={(m) => `${Math.round(m / 60)}`} unit=" h" prev={p.overtimeMinutes} neutral hint={c.offDayWork ? `${c.offDayWork} days worked on holidays/offs` : "beyond shift end"} />
       </div>
 

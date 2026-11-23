@@ -17,7 +17,7 @@ const hhmm = (mins) => (mins === null || mins === undefined || isNaN(mins) ? "" 
 
 // Summary numbers over a set of daily rows (one row = one employee-day)
 function summarize(rows) {
-  let expected = 0, attended = 0, late = 0, absent = 0, halfDay = 0, missingOut = 0, offDayWork = 0;
+  let expected = 0, attended = 0, late = 0, absent = 0, halfDay = 0, missingOut = 0, offDayWork = 0, leaveDays = 0, onLeave = 0;
   let workMin = 0, workDays = 0, otMin = 0, inSum = 0, inN = 0, outSum = 0, outN = 0, lateMin = 0;
   for (const r of rows) {
     const here = PRESENT.has(r.status);
@@ -26,6 +26,10 @@ function summarize(rows) {
       if (here) attended++;
       if (r.status === "Absent") absent++;
     }
+    // Approved leave is not absence: a full leave day is not a scheduled day at all,
+    // a half leave with no punches leaves half a day scheduled (and missed).
+    if (r.day_type === "work" && r.status === "Half Leave") { expected += 0.5; absent += 0.5; }
+    if (r.leave) { leaveDays += r.leave; onLeave++; }
     if (r.day_type !== "work" && r.punch_count) offDayWork++;
     if (!r.punch_count) continue;
     if (r.late_minutes) { late++; lateMin += r.late_minutes; }
@@ -37,7 +41,7 @@ function summarize(rows) {
   }
   const presentDays = rows.filter((r) => r.punch_count).length;
   return {
-    expected, attended, absent, late, halfDay, missingOut, offDayWork, presentDays,
+    expected, attended, absent, late, halfDay, missingOut, offDayWork, presentDays, leaveDays, onLeave,
     attendanceRate: pct(attended, expected),
     punctuality: presentDays ? pct(presentDays - late, presentDays) : null,
     avgWorkMinutes: workDays ? Math.round(workMin / workDays) : null,
@@ -84,7 +88,7 @@ export const GET = api(async (req) => {
       date, dayType: rs[0]?.day_type || "work",
       present: s.attended + (rs[0]?.day_type !== "work" ? s.offDayWork : 0),
       absent: s.absent, late: s.late, halfDay: s.halfDay, missingOut: s.missingOut,
-      expected: s.expected, rate: s.attendanceRate,
+      expected: s.expected, rate: s.attendanceRate, onLeave: s.onLeave,
     };
   });
 
@@ -100,7 +104,7 @@ export const GET = api(async (req) => {
     return {
       name, employees: new Set(rs.map((r) => r.employee_id)).size,
       rate: s.attendanceRate, punctuality: s.punctuality, lateRate: s.presentDays ? pct(s.late, s.presentDays) : null,
-      absent: s.absent, avgWorkMinutes: s.avgWorkMinutes, avgWork: hhmm(s.avgWorkMinutes),
+      absent: s.absent, leaveDays: s.leaveDays, avgWorkMinutes: s.avgWorkMinutes, avgWork: hhmm(s.avgWorkMinutes),
     };
   }).sort((a, b) => (b.employees - a.employees) || a.name.localeCompare(b.name));
 
@@ -149,13 +153,16 @@ export const GET = api(async (req) => {
   for (const r of rows) {
     if (!people.has(r.employee_id)) {
       people.set(r.employee_id, { id: r.employee_id, enroll_no: r.enroll_no, name: r.name, department: r.department,
-        branch: r.branch, expected: 0, attended: 0, absent: 0, late: 0, lateMinutes: 0, otMinutes: 0, missingOut: 0, lastAbsentStreak: 0, streak: 0 });
+        branch: r.branch, expected: 0, attended: 0, absent: 0, leaveDays: 0, late: 0, lateMinutes: 0, otMinutes: 0, missingOut: 0, lastAbsentStreak: 0, streak: 0 });
     }
     const x = people.get(r.employee_id);
     if (r.day_type === "work" && (PRESENT.has(r.status) || r.status === "Absent")) {
       x.expected++;
       if (r.status === "Absent") { x.absent++; x.streak++; } else { x.attended++; x.streak = 0; }
     }
+    // leave neither counts as absence nor breaks/extends an absence streak
+    if (r.status === "Half Leave" && r.day_type === "work") { x.expected += 0.5; x.absent += 0.5; }
+    x.leaveDays += r.leave || 0;
     if (r.late_minutes) { x.late++; x.lateMinutes += r.late_minutes; }
     if (r.status === "Missing Out") x.missingOut++;
     x.otMinutes += r.overtime_minutes || 0;
