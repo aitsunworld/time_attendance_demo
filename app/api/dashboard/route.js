@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { listDevices } from "@/lib/devices";
 import { seqCte, decorate } from "@/lib/punch";
 import { dailyReport, ymd } from "@/lib/reports";
+import { workforceSignals } from "@/lib/workforce";
 
 export const dynamic = "force-dynamic";
 
@@ -34,9 +35,16 @@ export const GET = api(async () => {
     week.push({ date: day, present: r.c });
   }
 
+  // month-to-date signals through yesterday (today is still in progress); first of the month falls back to last month
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const sigTo = ymd(y);
+  const sigFrom = sigTo.slice(0, 8) + "01";
+  const signals = { from: sigFrom, to: sigTo, ...workforceSignals(dailyReport({ from: sigFrom, to: sigTo }), { top: 5, minDays: 3 }) };
+
   return {
     ok: true,
     today,
+    signals,
     stats: {
       devices: devices.length,
       online: devices.filter((d) => d.status === "online").length,

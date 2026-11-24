@@ -5,6 +5,7 @@ import { apiFetch, today, setQuery, initials } from "@/components/ui";
 import { TrendChart, ArrivalChart, Heatmap, BarList, Sparkline } from "@/components/charts";
 import { avatarColor } from "@/components/Topbar";
 import Icon from "@/components/icons";
+import SignalPanels from "@/components/SignalPanels";
 
 const pad = (n) => String(n).padStart(2, "0");
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -100,7 +101,7 @@ function Body({ d, f, set }) {
   const rates = d.trend.filter((t) => t.dayType === "work").map((t) => t.rate);
   const workTrend = d.trend.filter((t) => t.dayType === "work");
   const findings = useMemo(() => buildFindings(d), [d]);
-  const [tab, setTab] = useState("late");
+  const [tab, setTab] = useState("absent");
   const totalVerify = d.verification.reduce((a, v) => a + v.count, 0);
 
   return (
@@ -198,15 +199,20 @@ function Body({ d, f, set }) {
         </div>
       </div>
 
+      <div className="section-head" style={{ marginBottom: 12 }}>
+        <div><h2 style={{ margin: 0 }}>Punctuality &amp; extra hours</h2><p>Measured against each person's shift for the day (roster first, then default shift)</p></div>
+      </div>
+      <SignalPanels signals={d.signals} />
+
       <div className="grid cols-2">
         <div className="card">
           <div className="card-head"><div><h2>When punches happen</h2><p>Punches by weekday and hour — spot rush hours at the gate</p></div></div>
           <Heatmap data={d.heatmap} />
         </div>
         <div className="card">
-          <div className="card-head" style={{ marginBottom: 6 }}><div><h2>People to look at</h2><p>Click a name to open the employee</p></div></div>
+          <div className="card-head" style={{ marginBottom: 6 }}><div><h2>Attendance watchlist</h2><p>Absences and spotless records · click a name to open the employee</p></div></div>
           <div className="tabs" style={{ marginBottom: 6 }}>
-            {[["late", "Late"], ["absent", "Absent"], ["streaks", `Streaks (${d.lists.streaks.length})`], ["overtime", "Overtime"], ["perfect", "Perfect"]].map(([k, l]) => (
+            {[["absent", "Most absent"], ["streaks", `Absence streaks (${d.lists.streaks.length})`], ["perfect", "Perfect record"]].map(([k, l]) => (
               <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{l}</button>
             ))}
           </div>
