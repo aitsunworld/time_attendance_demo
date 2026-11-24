@@ -49,14 +49,19 @@ export default function EmployeesPage() {
     load();
   };
 
+  // Excel import + background upload progress
+  const [importing, setImporting] = useState(false);
+  const [jobTick, setJobTick] = useState(0); // bump to start watching the upload job
+
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Employees</h1>
-          <p>Enroll number must match the user ID on the Biomax device. Use <b>Import users</b> on the Devices page to pull everyone from a device.</p>
+          <p>Enroll number must match the user ID on the device. New and imported employees are added to the devices automatically.</p>
         </div>
         <div className="row">
+          <button className="btn" onClick={() => setImporting(true)}>Import Excel</button>
           <a className="btn" href="/api/employees?format=csv">Export CSV</a>
           <button className="btn primary" onClick={() => setEditing({ ...EMPTY, shift_id: shifts[0]?.id || "" })}>+ Add employee</button>
         </div>
@@ -66,6 +71,8 @@ export default function EmployeesPage() {
         <input placeholder="Search name, enroll no, department…" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 300 }} />
         {data && <span className="muted">{data.employees.length} employee(s)</span>}
       </div>
+
+      <UploadProgress tick={jobTick} />
 
       {marked.size > 0 && (
         <div className="card row" style={{ marginBottom: 12, padding: "10px 14px", justifyContent: "space-between", background: "var(--primary-soft)" }}>
@@ -123,14 +130,143 @@ export default function EmployeesPage() {
       {deleting && <DeleteEmployee emp={deleting} devices={devices} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); load(); }} />}
       {bulk && (
         <BulkAction action={bulk} emps={markedList} devices={devices} onClose={() => setBulk(null)}
-          onDone={(remaining) => { setBulk(null); setMarked(new Set(remaining)); load(); }} />
+          onDone={(remaining) => { setBulk(null); setMarked(new Set(remaining)); setJobTick((t) => t + 1); load(); }} />
+      )}
+      {importing && (
+        <ImportDialog devices={devices} onClose={() => setImporting(false)}
+          onImported={() => { setJobTick((t) => t + 1); load(); }} />
       )}
     </>
   );
 }
 
+// Shows the background "upload to devices" job while it runs (and its result afterwards).
+function UploadProgress({ tick }) {
+  const [job, setJob] = useState(null);
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    let alive = true, timer;
+    setHidden(false);
+    const poll = async () => {
+      const r = await apiFetch("/api/employees/upload-job");
+      if (!alive) return;
+      setJob(r.ok ? r.job : null);
+      if (r.ok && r.job && r.job.running) timer = setTimeout(poll, 1500);
+    };
+    poll();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [tick]);
+  if (!job || hidden) return null;
+  const pct = job.total ? Math.round((job.done / job.total) * 100) : 100;
+  const failed = job.done - job.ok;
+  return (
+    <div className="card" style={{ marginBottom: 12, padding: "12px 16px" }}>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <b>{job.running ? "Adding employees to devices…" : "Last upload to devices"} <span className="muted small">({job.label})</span></b>
+        {!job.running && <button className="btn sm link" onClick={() => setHidden(true)}>Hide</button>}
+      </div>
+      <div style={{ background: "#e9ecf3", borderRadius: 6, height: 8, margin: "10px 0 8px", overflow: "hidden" }}>
+        <div style={{ width: `${pct}%`, height: "100%", background: failed ? "var(--amber)" : "var(--green)", transition: "width .4s" }} />
+      </div>
+      <div className="row small">
+        {job.devices.map((d) => <span key={d.id} className="badge">{d.name}: {d.ok}/{d.total}</span>)}
+        <span className="muted">{job.done} of {job.total} done · {job.ok} added/updated{failed ? ` · ${failed} failed` : ""}{job.running ? "" : ` · finished ${job.finished_at}`}</span>
+      </div>
+      {!job.running && job.failures.length > 0 && (
+        <details style={{ marginTop: 8 }}>
+          <summary className="small">Show failures</summary>
+          <div style={{ maxHeight: 180, overflow: "auto", marginTop: 6 }}>
+            {job.failures.map((f, i) => <div key={i} className="err">{f.device} · {f.enroll_no}: {f.error}</div>)}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function ImportDialog({ devices, onClose, onImported }) {
+  const toast = useToast();
+  const sdkDevices = devices.filter((d) => d.ip);
+  const [file, setFile] = useState(null);
+  const [upload, setUpload] = useState(true);
+  const [sel, setSel] = useState(sdkDevices.map((d) => d.id));
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const run = async () => {
+    if (!file) return toast("Choose an Excel (.xlsx) or CSV file", "error");
+    setBusy(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("upload", upload ? "1" : "0");
+    fd.append("deviceIds", JSON.stringify(sel));
+    let r;
+    try {
+      const res = await fetch("/api/employees/import", { method: "POST", body: fd });
+      r = await res.json();
+    } catch (e) {
+      r = { ok: false, error: e.message };
+    }
+    setBusy(false);
+    if (!r.ok) return toast(r.error, "error");
+    setResult(r);
+    onImported();
+  };
+  return (
+    <Modal title="Import employees from Excel" onClose={onClose}
+      footer={result
+        ? <button className="btn primary" onClick={onClose}>Done</button>
+        : <><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !file} onClick={run}>{busy ? "Importing…" : "Import"}</button></>}>
+      {!result ? (
+        <>
+          <p style={{ marginTop: 0 }}>
+            Upload an <b>.xlsx</b> or <b>.csv</b> file with a header row. Required columns: <b>Employee Code</b> (or Enroll No / Emp Code) and <b>Name</b>.
+            Optional: Department, Designation, Card No, PIN, Phone, Email, Join Date (YYYY-MM-DD), Shift.
+            Existing employees (same code) are updated. <a href="/api/employees/import">Download a template</a>
+          </p>
+          <input type="file" accept=".xlsx,.csv" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+          <label className="check" style={{ marginTop: 16 }}>
+            <input type="checkbox" checked={upload} onChange={(e) => setUpload(e.target.checked)} /> Add them to the devices after import
+          </label>
+          {upload && (
+            sdkDevices.length === 0 ? <p className="muted small">No devices with an IP address.</p> : (
+              <div className="grid" style={{ gap: 6, marginTop: 8, paddingLeft: 24 }}>
+                {sdkDevices.map((d) => (
+                  <label key={d.id} className="check">
+                    <input type="checkbox" checked={sel.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...sel, d.id] : sel.filter((x) => x !== d.id))} />
+                    <span className={`dot ${d.status}`} />{d.name} <span className="muted small">{d.ip}</span>
+                  </label>
+                ))}
+              </div>
+            )
+          )}
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            Employees without a card or PIN are created on Biomax devices with a hidden random PIN, so they show on the terminal
+            and you can enroll their fingerprint or face there.
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <span className="badge green">{result.created} added</span>
+            <span className="badge blue">{result.updated} updated</span>
+            {result.errors.length > 0 && <span className="badge amber">{result.errors.length} warning(s)</span>}
+          </div>
+          {result.job
+            ? <p>Adding them to {result.job.devices.length} device(s) in the background — progress is shown above the employee list.</p>
+            : <p className="muted">Not uploaded now. Auto-sync will add them to the devices on its next run (if enabled in Settings).</p>}
+          {result.errors.length > 0 && (
+            <div style={{ maxHeight: 200, overflow: "auto" }}>
+              {result.errors.map((e, i) => <div key={i} className="err">Row {e.line}: {e.error}</div>)}
+            </div>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}
+
 const BULK = {
-  upload: { title: "Upload to devices", button: "Upload", note: "Names and card numbers are written to the devices. On Biomax, an employee who is not on the device yet needs a card number to be created." },
+  upload: { title: "Upload to devices", button: "Upload", note: "Names and card numbers are written to the devices. New users without a card get a hidden random PIN so they appear on the terminal. Runs in the background." },
   enable: { title: "Enable on devices", button: "Enable", note: "Allows these users to punch on the selected devices." },
   disable: { title: "Disable on devices", button: "Disable", note: "Blocks these users from punching on the selected devices. Their data stays on the device." },
   delete: { title: "Delete selected employees", button: "Delete", note: "Removed from the software. Their past punch logs are kept. On the ticked devices their fingerprints, face, card and PIN are erased." },
@@ -148,6 +284,10 @@ function BulkAction({ action, emps, devices, onClose, onDone }) {
     setBusy(true);
     const r = await apiFetch("/api/employees/bulk", { method: "POST", data: { action, ids: emps.map((e) => e.id), deviceIds: sel } });
     setBusy(false);
+    if (r.ok && r.background) {
+      toast(`Uploading ${emps.length} employee(s) in the background — progress shown above the list`, "success");
+      return onDone([]);
+    }
     if (r.ok) {
       toast(`${cfg.button}: ${r.done} employee(s) done`, "success");
       return onDone([]);
@@ -266,7 +406,7 @@ function EmployeeForm({ emp, shifts, departments, devices, onClose, onSaved }) {
           </div>
         )}
         <p className="muted small" style={{ marginBottom: 0 }}>
-          On Biomax devices a new user needs a card number or PIN to be created (ZKTeco accepts name only). To use a fingerprint or face, enroll it on the terminal
+          New users without a card or PIN are created with a hidden random PIN so they appear on the terminal. To use a fingerprint or face, enroll it on the terminal
           under the same enroll number. Existing device users just get their name and card updated.
         </p>
         {results && <DeviceResults results={results} />}

@@ -10,6 +10,7 @@ export default function AttendancePage() {
   const [devices, setDevices] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [manual, setManual] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const qs = new URLSearchParams({ ...f, page: String(page), limit: "50" }).toString();
   const load = useCallback(async () => {
@@ -45,6 +46,7 @@ export default function AttendancePage() {
         </div>
         <div className="row">
           <a className="btn" href={`/api/logs?${new URLSearchParams({ ...f, format: "csv" })}`}>Export CSV</a>
+          <button className="btn" onClick={() => setImporting(true)}>Import punches</button>
           <button className="btn primary" onClick={() => setManual(true)}>+ Manual punch</button>
         </div>
       </div>
@@ -77,7 +79,7 @@ export default function AttendancePage() {
                 <td><PunchType t={r.punch_type} /></td>
                 <td>{r.verify || <span className="muted">-</span>}</td>
                 <td>{r.device_name || <span className="muted">-</span>}</td>
-                <td><span className={`badge ${r.source === "manual" ? "amber" : r.source === "push" ? "blue" : ""}`}>{r.source}</span>{r.note && <span className="muted small"> {r.note}</span>}</td>
+                <td><span className={`badge ${r.source === "manual" || r.source === "import" ? "amber" : r.source === "push" ? "blue" : ""}`}>{r.source}</span>{r.note && <span className="muted small"> {r.note}</span>}</td>
                 <td className="num"><button className="btn sm danger" onClick={() => del(r)}>Delete</button></td>
               </tr>
             ))}
@@ -91,7 +93,106 @@ export default function AttendancePage() {
       </div>
 
       {manual && <ManualPunch employees={employees} onClose={() => setManual(false)} onSaved={() => { setManual(false); load(); }} />}
+      {importing && <ImportPunches devices={devices} onClose={() => setImporting(false)} onImported={load} />}
     </>
+  );
+}
+
+function ImportPunches({ devices, onClose, onImported }) {
+  const toast = useToast();
+  const sdkDevices = devices.filter((d) => d.ip);
+  const [file, setFile] = useState(null);
+  const [create, setCreate] = useState(true);
+  const [upload, setUpload] = useState(true);
+  const [sel, setSel] = useState(sdkDevices.map((d) => d.id));
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const run = async () => {
+    if (!file) return toast("Choose an Excel (.xlsx) or CSV file", "error");
+    setBusy(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("createEmployees", create ? "1" : "0");
+    fd.append("uploadNew", upload ? "1" : "0");
+    fd.append("deviceIds", JSON.stringify(sel));
+    let r;
+    try {
+      const res = await fetch("/api/logs/import", { method: "POST", body: fd });
+      r = await res.json();
+    } catch (e) {
+      r = { ok: false, error: e.message };
+    }
+    setBusy(false);
+    if (!r.ok) return toast(r.error, "error");
+    setResult(r);
+    onImported();
+  };
+
+  return (
+    <Modal title="Import punch records" onClose={onClose}
+      footer={result
+        ? <button className="btn primary" onClick={onClose}>Done</button>
+        : <><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !file} onClick={run}>{busy ? "Importing…" : "Import"}</button></>}>
+      {!result ? (
+        <>
+          <p style={{ marginTop: 0 }}>
+            Upload an <b>.xlsx</b> or <b>.csv</b> file. Needed columns: <b>Employee Code</b> and <b>Punch Time</b> (date and time),
+            or separate <b>Date</b> and <b>Time</b> columns. Optional: Name, Department, Punch Type (In/Out/Break In/Break Out),
+            Device, Note. Punches already in the app are skipped.
+          </p>
+          <div className="row" style={{ marginBottom: 14 }}>
+            <span className="small muted">Sample file:</span>
+            <a className="btn sm" href="/api/logs/import?format=xlsx">Download Excel sample</a>
+            <a className="btn sm" href="/api/logs/import?format=csv">Download CSV sample</a>
+          </div>
+          <input type="file" accept=".xlsx,.csv" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+          <label className="check" style={{ marginTop: 16 }}>
+            <input type="checkbox" checked={create} onChange={(e) => setCreate(e.target.checked)} />
+            Create employees that don&apos;t exist yet (uses Name and Department from the file)
+          </label>
+          {create && (
+            <label className="check" style={{ marginTop: 8, paddingLeft: 24 }}>
+              <input type="checkbox" checked={upload} onChange={(e) => setUpload(e.target.checked)} disabled={!sdkDevices.length} />
+              Also add the new employees to the devices
+            </label>
+          )}
+          {create && upload && sdkDevices.length > 0 && (
+            <div className="grid" style={{ gap: 6, marginTop: 8, paddingLeft: 48 }}>
+              {sdkDevices.map((d) => (
+                <label key={d.id} className="check">
+                  <input type="checkbox" checked={sel.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...sel, d.id] : sel.filter((x) => x !== d.id))} />
+                  <span className={`dot ${d.status}`} />{d.name} <span className="muted small">{d.ip}</span>
+                </label>
+              ))}
+            </div>
+          )}
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            Dates like 24/11/2026 are read day-first. Imported punches show as source “import” and count in all reports.
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <span className="badge green">{result.imported} punch(es) imported</span>
+            {result.duplicates > 0 && <span className="badge">{result.duplicates} already existed</span>}
+            {result.created > 0 && <span className="badge blue">{result.created} new employee(s)</span>}
+            {result.error_count > 0 && <span className="badge amber">{result.error_count} warning(s)</span>}
+          </div>
+          {result.created > 0 && (
+            <p className="small">
+              New employees: {result.created_list.map((e) => `${e.enroll_no} ${e.name}`).join(", ")}{result.created > result.created_list.length ? "…" : ""}
+              {result.job ? " — being added to the devices in the background (progress on the Employees page)." : ""}
+            </p>
+          )}
+          {result.errors.length > 0 && (
+            <div style={{ maxHeight: 220, overflow: "auto" }}>
+              {result.errors.map((e, i) => <div key={i} className="err">Row {e.line}: {e.error}</div>)}
+            </div>
+          )}
+        </>
+      )}
+    </Modal>
   );
 }
 

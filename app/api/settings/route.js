@@ -26,7 +26,7 @@ export const GET = api(async () => {
   };
 });
 
-const ALLOWED = ["sync_interval_minutes", "weekly_off", "sdk_dir", "company_name", "default_shift_id"];
+const ALLOWED = ["sync_interval_minutes", "weekly_off", "sdk_dir", "company_name", "default_shift_id", "auto_push_employees"];
 
 export const PUT = api(async (req) => {
   const b = await body(req);

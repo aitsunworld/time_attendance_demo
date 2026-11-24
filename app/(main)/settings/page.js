@@ -58,6 +58,11 @@ export default function SettingsPage() {
             <input value={s.sdk_dir || ""} onChange={(e) => setS({ ...s, sdk_dir: e.target.value })} />
           </Field>
         </div>
+        <label className="check" style={{ marginTop: 14 }}>
+          <input type="checkbox" checked={s.auto_push_employees !== "0"}
+            onChange={(e) => setS({ ...s, auto_push_employees: e.target.checked ? "1" : "0" })} />
+          Automatically add employees to devices (active employees missing on a device are uploaded during auto-sync)
+        </label>
         <div style={{ marginTop: 14 }}>
           <div className="field" style={{ marginBottom: 6 }}>Weekly off days</div>
           <div className="row">

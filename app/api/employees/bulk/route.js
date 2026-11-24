@@ -1,6 +1,6 @@
 import { api, body, badRequest } from "@/lib/api";
 import { getDb } from "@/lib/db";
-import { deviceCommand, uploadEmployee } from "@/lib/devices";
+import { deviceCommand, startUploadJob } from "@/lib/devices";
 
 export const dynamic = "force-dynamic";
 
@@ -23,11 +23,17 @@ export const POST = api(async (req) => {
   const deviceNames = Object.fromEntries(db.prepare("SELECT id, name FROM devices").all().map((d) => [d.id, d.name]));
   if (b.action !== "delete" && !deviceIds.length) throw badRequest("Select at least one device");
 
+  // Uploads run as one background batch per device (fast; progress via /api/employees/upload-job)
+  if (b.action === "upload") {
+    const started = startUploadJob(emps.map((e) => ({ enroll_no: e.enroll_no, name: e.name, card_no: e.card_no })), deviceIds,
+      `Upload of ${emps.length} employee(s)`);
+    if (!started.ok) throw badRequest(started.error);
+    return { ok: true, background: true, job: started.job };
+  }
+
   const results = await Promise.all(emps.map(async (e) => {
     let per;
-    if (b.action === "upload") {
-      per = await uploadEmployee(deviceIds, e, "");
-    } else if (b.action === "enable" || b.action === "disable" || b.action === "delete") {
+    if (b.action === "enable" || b.action === "disable" || b.action === "delete") {
       const cmd = b.action === "delete"
         ? ["deluser", ["--id", e.enroll_no]]
         : ["enable", ["--id", e.enroll_no, "--flag", b.action === "enable" ? "1" : "0"]];

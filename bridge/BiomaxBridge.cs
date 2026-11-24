@@ -91,6 +91,8 @@ static class Program
                     case "enable": EnableUser(); break;
                     case "deluser": DelUser(); break;
                     case "adduser": AddUser(); break;
+                    case "scan": Scan(); break;
+                    case "addusers": AddUsersBatch(); break;
                     case "settime": SetTime(); break;
                     case "clearlogs": ClearLogs(); break;
                     default: Fail("Unknown command: " + cmd, -100); return 2;
@@ -277,9 +279,43 @@ static class Program
         Out("{\"ok\":true,\"count\":" + map.Count + ",\"users\":[" + sb + "]}");
     }
 
+    // Read-only: finds users by asking for the name of each enroll number in a range.
+    // Catches users that have a name but no fingerprint/password/card, which ReadAllUserID does not list.
+    static void Scan()
+    {
+        uint from = (uint)Math.Max(1, GetInt("from", 1)), to = (uint)Math.Max(1, GetInt("to", 1000));
+        bool strId = StrIdUsers();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var sb = new StringBuilder();
+        int found = 0;
+        for (uint id = from; id <= to; id++)
+        {
+            string name = new string(' ', 128);
+            int r = strId ? FK.FK_GetUserName_StringID(Handle, id.ToString(), ref name) : FK.FK_GetUserName(Handle, id, ref name);
+            if (r != 1) continue;
+            string n = Clean(name);
+            if (found++ > 0) sb.Append(',');
+            sb.Append("{\"id\":" + J(id.ToString()) + ",\"name\":" + J(n) + "}");
+        }
+        Out("{\"ok\":true,\"from\":" + from + ",\"to\":" + to + ",\"ms\":" + sw.ElapsedMilliseconds + ",\"count\":" + found + ",\"users\":[" + sb + "]}");
+    }
+
+    // Devices without string-ID support only accept numeric enroll numbers.
+    static string CheckId(bool strId, string id)
+    {
+        if (id.Length == 0) return "Enroll number is required";
+        if (strId) return id.Length > 16 ? "Enroll number is too long for this device (max 16 characters)" : null;
+        uint n;
+        if (!uint.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out n) || n == 0)
+            return "This device only accepts numeric enroll numbers (got '" + id + "'). Use a number, or a device model that supports letters in IDs.";
+        return null;
+    }
+
     static void SetName()
     {
         string id = Get("id", ""), name = Get("name", "");
+        string idErr = CheckId(StrIdUsers(), id);
+        if (idErr != null) { Fail(idErr, -5); return; }
         FK.FK_EnableDevice(Handle, 0);
         int r = StrIdUsers() ? FK.FK_SetUserName_StringID(Handle, id, name) : FK.FK_SetUserName(Handle, ParseU(id), name);
         if (r != 1) { Fail("SetUserName failed (" + ErrText(r) + ")", r); return; }
@@ -304,52 +340,114 @@ static class Program
     }
 
     // Create or update a user on the device: optional password (backup 10) and card (backup 11), then the name.
-    // A user record must hold at least one credential, so with neither given a name-only update is attempted.
+    // A new user needs a credential to appear on the terminal: card, PIN, or (with --autopin) a random hidden PIN.
     static void AddUser()
     {
-        string id = Get("id", ""), name = Get("name", "");
-        string pwd = Get("userpwd", ""), card = Get("card", "");
-        int priv = GetInt("privilege", 0);
-        if (ParseU(id) == 0) { Fail("Enroll number must be a positive number", -5); return; }
         bool strId = StrIdUsers();
         FK.FK_EnableDevice(Handle, 0);
+        var existing = new HashSet<string>(ReadUsers(false).Keys);
+        string saved;
+        string err = AddOne(strId, existing, Get("id", ""), Get("name", ""), Get("userpwd", ""), Get("card", ""),
+                            GetInt("privilege", 0), Opt.ContainsKey("autopin"), out saved);
+        if (err != null) { Fail(err, -8); return; }
+        Out("{\"ok\":true,\"saved\":" + J(saved) + "}");
+    }
+
+    // Batch: --file <json lines: {"id","name","card","pin"}> over one connection. Always auto-PINs new users
+    // without a card/PIN. Prints one result per user.
+    static void AddUsersBatch()
+    {
+        string path = Get("file", "");
+        if (!System.IO.File.Exists(path)) { Fail("Batch file not found", -5); return; }
+        bool strId = StrIdUsers();
+        FK.FK_EnableDevice(Handle, 0);
+        var existing = new HashSet<string>(ReadUsers(false).Keys);
+        var sb = new StringBuilder();
+        int ok = 0, failed = 0, i = 0;
+        foreach (string line in System.IO.File.ReadAllLines(path, Encoding.UTF8))
+        {
+            if (line.Trim().Length == 0) continue;
+            string id = JsonField(line, "id"), name = JsonField(line, "name"), card = JsonField(line, "card"), pin = JsonField(line, "pin");
+            string saved;
+            string err = AddOne(strId, existing, id, name, pin, card, 0, true, out saved);
+            if (i++ > 0) sb.Append(',');
+            if (err == null) { ok++; sb.Append("{\"id\":" + J(id) + ",\"ok\":true,\"saved\":" + J(saved) + "}"); }
+            else { failed++; sb.Append("{\"id\":" + J(id) + ",\"ok\":false,\"error\":" + J(err) + "}"); }
+        }
+        Out("{\"ok\":true,\"done\":" + ok + ",\"failed\":" + failed + ",\"results\":[" + sb + "]}");
+    }
+
+    // Returns null on success, else an error message.
+    static string AddOne(bool strId, HashSet<string> existing, string id, string name, string pwd, string card, int priv, bool autoPin, out string saved)
+    {
+        saved = "";
+        id = (id ?? "").Trim(); pwd = (pwd ?? "").Trim(); card = (card ?? "").Trim(); name = name ?? "";
+        string idErr = CheckId(strId, id);
+        if (idErr != null) return idErr;
         var steps = new List<string>();
         int r;
-        if (pwd.Length == 0 && card.Length == 0 && !ReadUsers(false).ContainsKey(id))
+        if (pwd.Length == 0 && card.Length == 0 && !existing.Contains(id))
         {
-            Fail("User " + id + " is not on this device yet. Enter a card number or device password to create it, or enroll a fingerprint/face on the terminal with this enroll number.", -8);
-            return;
+            if (!autoPin)
+                return "User " + id + " is not on this device yet. Enter a card number or device password to create it, or enroll a fingerprint/face on the terminal with this enroll number.";
+            pwd = Rng.Next(100000, 1000000).ToString(CultureInfo.InvariantCulture);
+            steps.Add("auto-pin");
         }
         if (pwd.Length > 0)
         {
-            int p; if (!int.TryParse(pwd, out p) || p < 0) { Fail("Password must be numeric", -5); return; }
+            int p; if (!int.TryParse(pwd, out p) || p < 0) return "Password must be numeric";
             r = Put(strId, id, 10, priv, p, HsPassword(pwd));
-            if (r != 1) { Fail("Saving password on device failed (" + ErrText(r) + ")", r); return; }
+            if (r != 1) return "Saving password on device failed (" + ErrText(r) + ")";
             steps.Add("password");
         }
         if (card.Length > 0)
         {
-            long c; if (!long.TryParse(card, out c) || c < 0 || c > uint.MaxValue) { Fail("Card number must be numeric", -5); return; }
+            long c; if (!long.TryParse(card, out c) || c < 0 || c > uint.MaxValue) return "Card number must be numeric";
             r = Put(strId, id, 11, priv, unchecked((int)(uint)c), HsCard(c));
-            if (r != 1) { Fail("Saving card on device failed (" + ErrText(r) + ")", r); return; }
+            if (r != 1) return "Saving card on device failed (" + ErrText(r) + ")";
             steps.Add("card");
         }
-        if (steps.Count > 0)
+        if (steps.Contains("password") || steps.Contains("card"))
         {
             r = FK.FK_SaveEnrollData(Handle);
-            if (r != 1) { Fail("SaveEnrollData failed (" + ErrText(r) + ")", r); return; }
+            if (r != 1) return "SaveEnrollData failed (" + ErrText(r) + ")";
         }
         if (name.Length > 0)
         {
             r = strId ? FK.FK_SetUserName_StringID(Handle, id, name) : FK.FK_SetUserName(Handle, ParseU(id), name);
-            if (r != 1)
-            {
-                if (steps.Count == 0) { Fail("User does not exist on the device yet. Give a password or card number to create it, or enroll a fingerprint on the terminal (" + ErrText(r) + ")", r); return; }
-                Fail("User created but setting the name failed (" + ErrText(r) + ")", r); return;
-            }
+            if (r != 1) return steps.Count == 0 ? "Setting the name failed (" + ErrText(r) + ")" : "User created but setting the name failed (" + ErrText(r) + ")";
             steps.Add("name");
         }
-        Out("{\"ok\":true,\"saved\":" + J(string.Join(",", steps)) + "}");
+        existing.Add(id);
+        saved = string.Join(",", steps);
+        return null;
+    }
+
+    static readonly Random Rng = new Random(Guid.NewGuid().GetHashCode());
+
+    // Minimal reader for flat {"key":"value"} JSON lines written by the app (string values only).
+    static string JsonField(string json, string key)
+    {
+        string k = "\"" + key + "\":";
+        int i = json.IndexOf(k, StringComparison.Ordinal);
+        if (i < 0) return "";
+        i += k.Length;
+        while (i < json.Length && json[i] == ' ') i++;
+        if (i >= json.Length || json[i] != '"') return "";
+        var sb = new StringBuilder();
+        for (i++; i < json.Length; i++)
+        {
+            char c = json[i];
+            if (c == '"') break;
+            if (c == '\\' && i + 1 < json.Length)
+            {
+                char n = json[++i];
+                if (n == 'u' && i + 4 < json.Length) { sb.Append((char)Convert.ToInt32(json.Substring(i + 1, 4), 16)); i += 4; }
+                else sb.Append(n == 'n' ? '\n' : n == 't' ? '\t' : n == 'r' ? '\r' : n);
+            }
+            else sb.Append(c);
+        }
+        return sb.ToString();
     }
 
     // payload goes in the data buffer (HS firmware); value is the plain number (older FK firmware). Both are sent.
