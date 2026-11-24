@@ -73,7 +73,7 @@ export function TrendChart({ data, height = 240 }) {
         {lateSegs.map((s, i) => (
           <path key={i} d={`M${s.map((p) => `${p[0]},${p[1]}`).join(" L")}`} fill="none" stroke="var(--series-2)" strokeWidth="2" strokeDasharray="4 3" strokeLinejoin="round" />
         ))}
-        {data.map((d, i) => (i % labelEvery === 0 || (i === n - 1 && (n - 1) % labelEvery >= labelEvery / 2)) && (
+        {data.map((d, i) => (i % labelEvery === 0 || (i === n - 1 && (n - 1) % labelEvery >= Math.max(2, labelEvery * 0.75))) && (
           <text key={d.date} x={x(i)} y={height - 8} textAnchor="middle" className="viz-axis">{fmtDate(d.date)}</text>
         ))}
         {h && (
@@ -242,5 +242,69 @@ export function Sparkline({ values, width = 96, height = 28, color = "var(--seri
     <svg width={width} height={height} aria-hidden="true">
       <path d={`M${pts.join(" L")}`} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
+  );
+}
+
+// One metric over days (single axis): line + area for rates, columns for counts/hours. Non-working days are shaded.
+export function MetricTrend({ data, metric, height = 260 }) {
+  const [ref, width] = useWidth();
+  const [hover, setHover] = useState(null);
+  const pad = { l: 44, r: 12, t: 14, b: 26 };
+  const iw = width - pad.l - pad.r, ih = height - pad.t - pad.b;
+  const n = data.length || 1, step = iw / n;
+  const vals = data.map((d) => d[metric.key]);
+  const max = metric.max ?? niceMax(Math.max(1, ...vals.filter((v) => v !== null && v !== undefined)));
+  const x = (i) => pad.l + step * i + step / 2;
+  const y = (v) => pad.t + ih - (v / max) * ih;
+  const fmtV = metric.format || ((v) => v);
+  const line = metric.kind === "line";
+  const segs = [];
+  let cur = [];
+  data.forEach((d, i) => { const v = d[metric.key]; if (v === null || v === undefined) { if (cur.length) segs.push(cur); cur = []; } else cur.push([x(i), y(v)]); });
+  if (cur.length) segs.push(cur);
+  const labelEvery = Math.ceil(n / Math.max(2, Math.floor(iw / 64)));
+  const h = hover !== null ? data[hover] : null;
+  const bw = Math.max(2, Math.min(28, step - 3));
+  return (
+    <div ref={ref} className="viz" style={{ height }} onMouseLeave={() => setHover(null)}>
+      <svg width={width} height={height} role="img" aria-label={`${metric.label} by day`}>
+        {[0, 0.25, 0.5, 0.75, 1].map((f) => (
+          <g key={f}>
+            <line x1={pad.l} x2={width - pad.r} y1={y(max * f)} y2={y(max * f)} stroke="var(--grid)" />
+            <text x={pad.l - 8} y={y(max * f) + 4} textAnchor="end" className="viz-axis">{fmtV(Math.round(max * f * 10) / 10)}</text>
+          </g>
+        ))}
+        {data.map((d, i) => !d.workDay && <rect key={d.date} x={x(i) - step / 2} y={pad.t} width={step} height={ih} fill="var(--hover)" opacity=".7" />)}
+        {line ? segs.map((s, i) => (
+          <g key={i}>
+            <path d={`M${s[0][0]},${y(0)} ${s.map((p) => `L${p[0]},${p[1]}`).join(" ")} L${s[s.length - 1][0]},${y(0)} Z`} fill={metric.color} opacity=".1" />
+            <path d={`M${s.map((p) => `${p[0]},${p[1]}`).join(" L")}`} fill="none" stroke={metric.color} strokeWidth="2" strokeLinejoin="round" />
+            {s.length === 1 && <circle cx={s[0][0]} cy={s[0][1]} r="4" fill={metric.color} />}
+          </g>
+        )) : data.map((d, i) => {
+          const v = d[metric.key];
+          if (!v) return null;
+          const top = y(v);
+          return <path key={d.date} d={roundTop(x(i) - bw / 2, top, bw, y(0) - top, 3)} fill={metric.color} opacity={hover === null || hover === i ? 1 : 0.55} />;
+        })}
+        {data.map((d, i) => (i % labelEvery === 0 || (i === n - 1 && (n - 1) % labelEvery >= Math.max(2, labelEvery * 0.75))) && (
+          <text key={d.date} x={x(i)} y={height - 8} textAnchor="middle" className="viz-axis">{fmtDate(d.date)}</text>
+        ))}
+        {h && line && h[metric.key] !== null && h[metric.key] !== undefined && (
+          <g><line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={pad.t + ih} stroke="var(--border-strong)" />
+            <circle cx={x(hover)} cy={y(h[metric.key])} r="5" fill={metric.color} stroke="var(--panel)" strokeWidth="2" /></g>
+        )}
+        {data.map((d, i) => <rect key={d.date} x={x(i) - step / 2} y={0} width={step} height={height} fill="transparent" onMouseEnter={() => setHover(i)} />)}
+      </svg>
+      <Tooltip x={hover !== null ? x(hover) : null} y={4} width={width}>
+        {h && <>
+          <div className="viz-tip-title">{dowShort(h.date)}, {fmtDate(h.date)}{!h.workDay && <span className="muted"> · off day</span>}</div>
+          <TipRow color={metric.color} label={metric.label} value={h[metric.key] === null || h[metric.key] === undefined ? "–" : fmtV(h[metric.key])} />
+          {metric.key !== "late" && <TipRow label="Late arrivals" value={h.late} />}
+          {metric.key !== "absent" && <TipRow label="Absent" value={h.absent} />}
+          {metric.key !== "onLeave" && h.onLeave > 0 && <TipRow label="On leave" value={h.onLeave} />}
+        </>}
+      </Tooltip>
+    </div>
   );
 }

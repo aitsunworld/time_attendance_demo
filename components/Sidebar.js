@@ -10,6 +10,7 @@ export const NAV = [
   { group: "Overview", items: [
     { href: "/insights", label: "Insights", icon: "insights" },
     { href: "/", label: "Live dashboard", icon: "dashboard" },
+    { href: "/hr-analytics", label: "HR analytics", icon: "users" },
   ] },
   { group: "Workforce", items: [
     { href: "/employees", label: "Employees", icon: "users" },
