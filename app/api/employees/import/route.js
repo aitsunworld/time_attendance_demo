@@ -1,6 +1,7 @@
 import { api, body, badRequest } from "@/lib/api";
 import { getDb, getSettings } from "@/lib/db";
 import { employeeFields } from "@/lib/validate";
+import { isSuppressed } from "@/lib/deviceUsers";
 import { startUploadJob } from "@/lib/devices";
 import { readSheet, cellText } from "@/lib/excel";
 
@@ -58,6 +59,9 @@ function importRows(rows, mode) {
         if (r.status !== undefined && r.status !== "") r.active = /^(inactive|resigned|left|0|no)$/i.test(String(r.status).trim()) ? 0 : 1;
         const existing = byCode.get(String(r.enroll_no ?? "").trim());
         if (existing && mode === "insert") { result.skipped++; return; }
+        if (!existing && isSuppressed(String(r.enroll_no ?? "").trim())) {
+          throw new Error(`Code ${String(r.enroll_no).trim()} belongs to a deleted employee and is blocked. Re-enroll it from Settings → Integrations → Device users first`);
+        }
         // keep existing values for columns not present (or empty) in the file
         const given = Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined && v !== ""));
         const merged = existing ? { ...existing, ...given } : given;

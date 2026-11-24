@@ -2,6 +2,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch, Modal, Field, useToast, when } from "@/components/ui";
 import Icon from "@/components/icons";
+import DeviceUserMapping from "@/components/DeviceUserMapping";
 import { BRANDS, EMPTY, stateOf, STATE, fmtDrift, DeviceForm } from "@/components/devices";
 
 export default function DevicesPage() {
@@ -325,6 +326,9 @@ function DeviceDetail({ device, interval, onClose, onEdit, onAction, busy }) {
               ))}
             </dl>
           )}
+
+          <div className="form-section">Users on this device</div>
+          <DeviceUserMapping deviceId={device.id} compact />
 
           <div className="form-section">Activity</div>
           {err && <p className="err">{err}</p>}

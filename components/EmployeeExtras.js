@@ -206,6 +206,17 @@ export function BiometricsPanel({ employeeId }) {
               ) : (
                 <div className="muted small" style={{ marginTop: 6 }}>Use <b>Device actions → Upload</b> to add this person, then enroll their finger or face on the terminal with ID {d.employee.enroll_no}.</div>
               )}
+              <div className="map-line" style={!x.mapping && !x.punches ? { display: "none" } : undefined}>
+                {x.mapping ? (
+                  <>
+                    <span className="badge green">Linked</span>
+                    <span>ID <b className="mono">{x.user_id_on_device}</b>{x.mapping.name_on_device ? <> as “{x.mapping.name_on_device}”</> : null}
+                      {x.mapping.card_last4 ? <> · card ••{x.mapping.card_last4}</> : null}
+                      {x.mapping.enabled === 0 ? <> · <b style={{ color: "var(--red)" }}>disabled on device</b></> : null}
+                      <span className="muted"> · known from {x.mapping.source === "users" ? `user import ${when(x.mapping.last_user_sync).rel}` : x.mapping.source === "upload" ? "an upload from this server" : "punches"}</span></span>
+                  </>
+                ) : x.punches > 0 ? <><span className="badge">Not mapped yet</span><span className="muted">Punches exist, but the device's user list hasn't been imported since mapping started. Run Import users on the device.</span></> : null}
+              </div>
               <div className="muted small" style={{ marginTop: 4 }}>
                 Device last seen {when(x.last_seen).rel} · last sync {when(x.last_sync).rel}
                 {x.device_totals && ` · device holds ${x.device_totals.users} users / ${x.device_totals.fingerprints ?? "?"} fingerprints`}
