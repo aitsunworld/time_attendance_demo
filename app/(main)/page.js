@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch, PunchType } from "@/components/ui";
+import SignalPanels from "@/components/SignalPanels";
 
 export default function Dashboard() {
   const [d, setD] = useState(null);
@@ -39,6 +40,16 @@ export default function Dashboard() {
         <Stat label="Punches today" value={s.punchesToday} />
         <Stat label="Devices online" value={`${s.online} / ${s.devices}`} />
       </div>
+
+      {d.signals && (
+        <>
+          <div className="section-head" style={{ marginBottom: 12 }}>
+            <div><h2 style={{ margin: 0 }}>This month so far</h2><p>{fmtD(d.signals.from)} – {fmtD(d.signals.to)} · on-time {d.signals.summary.onTimeRate ?? "–"}% · {d.signals.summary.lateDays} late arrivals · {d.signals.summary.extraTotal} extra hours</p></div>
+            <Link className="btn sm" href="/insights?preset=month">Full insights</Link>
+          </div>
+          <SignalPanels signals={d.signals} compact />
+        </>
+      )}
 
       <div className="grid two">
         <div className="card">
@@ -100,3 +111,5 @@ function Stat({ label, value, color }) {
     </div>
   );
 }
+
+const fmtD = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });

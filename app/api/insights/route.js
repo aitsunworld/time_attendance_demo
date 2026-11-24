@@ -4,6 +4,7 @@ import { dailyReport, ymd, toMin, fmtHM, dateRange } from "@/lib/reports";
 import { decodeVerify } from "@/lib/punch";
 import { employeeWhere, dimensionOptions } from "@/lib/employeeFilter";
 import { listDevices } from "@/lib/devices";
+import { workforceSignals } from "@/lib/workforce";
 
 export const dynamic = "force-dynamic";
 
@@ -191,6 +192,7 @@ export const GET = api(async (req) => {
     kpis: { current: cur, previous: prev },
     trend, breakdown, arrivals, arrivalsOutside: { earlier, later }, commonShiftStart,
     heatmap: heat, totalPunches: logs.length, verification, devices, lists,
+    signals: workforceSignals(rows, { minDays: Math.min(5, Math.max(2, Math.ceil(days / 6))) }),
     options: dimensionOptions(db),
   };
 });
