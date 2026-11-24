@@ -1,5 +1,6 @@
-import { api, body, badRequest } from "@/lib/api";
+import { api, currentAdmin, body, badRequest } from "@/lib/api";
 import { getDb } from "@/lib/db";
+import { suppress } from "@/lib/deviceUsers";
 import { deviceCommand, uploadEmployee, copyEnrollment } from "@/lib/devices";
 import { employeeFields, devicePin } from "@/lib/validate";
 import { decodeVerify } from "@/lib/punch";
@@ -46,6 +47,8 @@ export const PUT = api(async (req, { id }) => {
 });
 
 // ?devices=1,2 also removes the user (and their fingerprints/card/PIN) from those devices.
+// ?suppress=0 lets the ID come back from devices; by default the deleted employee's ID is blocked so a later
+// punch or user import can't silently re-create them.
 // A device that doesn't have the user counts as done.
 export const DELETE = api(async (req, { id }) => {
   const e = getEmp(id);
@@ -59,8 +62,10 @@ export const DELETE = api(async (req, { id }) => {
   const failed = devices.filter((d) => !d.ok);
   // Keep the employee record if a device could not be cleaned, so the delete can be retried.
   if (failed.length) return { ok: false, error: `Could not delete from ${failed.map((f) => f.device).join(", ")}. Employee kept so you can retry.`, devices };
+  const block = new URL(req.url).searchParams.get("suppress") !== "0";
+  if (block) suppress(e, (await currentAdmin())?.username);
   getDb().prepare("DELETE FROM employees WHERE id=?").run(e.id);
-  return { ok: true, devices };
+  return { ok: true, devices, suppressed: block };
 });
 
 // Device actions: {action: upload|enable|disable|delete|copy, deviceIds: [..], device_password?, sourceId? (copy)}

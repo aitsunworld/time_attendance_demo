@@ -590,13 +590,20 @@ function EmployeeForm({ emp, shifts, options, devices, onClose, onSaved }) {
   const [managers, setManagers] = useState([]);
   useEffect(() => { apiFetch("/api/employees?status=working&sort=name").then((r) => r.ok && setManagers(r.employees.filter((m) => m.id !== emp.id))); }, [emp.id]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? (e.target.checked ? 1 : 0) : e.target.value });
-  const save = async () => {
+  const save = async (extra = {}) => {
     setSaving(true);
     setResults(null);
     const r = await apiFetch(f.id ? `/api/employees/${f.id}` : "/api/employees", {
-      method: f.id ? "PUT" : "POST", data: { ...f, deviceIds: sel },
+      method: f.id ? "PUT" : "POST", data: { ...f, deviceIds: sel, ...extra },
     });
     setSaving(false);
+    if (!r.ok && r.code === "suppressed" && !extra.reenroll) {
+      // the code belonged to a deleted employee: only reuse it deliberately
+      const s = r.suppressed || {};
+      if (!confirm(`Code ${f.enroll_no} belonged to ${s.former_name || "a deleted employee"} and is blocked so devices can't bring them back.\n\nRe-enroll this code for ${f.name || "this person"}?`)) return;
+      const restore = s.held_punches > 0 && confirm(`${s.held_punches} punch(es) were held while the code was blocked.\nOK = restore them (same person returning)\nCancel = leave them out (someone new)`);
+      return save({ reenroll: true, restore_punches: restore });
+    }
     if (!r.ok) return toast(r.error, "error");
     const failed = (r.devices || []).filter((d) => !d.ok);
     if (failed.length) {
@@ -618,7 +625,7 @@ function EmployeeForm({ emp, shifts, options, devices, onClose, onSaved }) {
   );
   return (
     <Modal title={f.id ? `Edit ${emp.name}` : "Add employee"} onClose={results ? onSaved : onClose} wide
-      footer={<><button className="btn" onClick={results ? onSaved : onClose}>{results ? "Close" : "Cancel"}</button><button className="btn primary" disabled={saving} onClick={save}>{saving ? "Saving…" : results ? "Retry" : "Save"}</button></>}>
+      footer={<><button className="btn" onClick={results ? onSaved : onClose}>{results ? "Close" : "Cancel"}</button><button className="btn primary" disabled={saving} onClick={() => save()}>{saving ? "Saving…" : results ? "Retry" : "Save"}</button></>}>
       <div className="form-section">Identity</div>
       <div className="form-grid">
         <Field label="Employee code" hint="User ID on the device"><input value={f.enroll_no} onChange={set("enroll_no")} autoFocus={!f.id} inputMode="numeric" /></Field>
@@ -740,10 +747,11 @@ function BulkAction({ action, emps, devices, onClose, onDone }) {
   const [sel, setSel] = useState(sdkDevices.map((d) => d.id));
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  const [block, setBlock] = useState(true);
   const run = async () => {
     if (action !== "delete" && !sel.length) return toast("Select at least one device", "error");
     setBusy(true);
-    const r = await apiFetch("/api/employees/bulk", { method: "POST", data: { action, ids: emps.map((e) => e.id), deviceIds: sel } });
+    const r = await apiFetch("/api/employees/bulk", { method: "POST", data: { action, ids: emps.map((e) => e.id), deviceIds: sel, ...(action === "delete" ? { suppress: block } : {}) } });
     setBusy(false);
     if (r.ok && r.background) {
       toast(`Uploading ${emps.length} employee(s) in the background — progress shown above the list`, "success");
@@ -780,6 +788,7 @@ function BulkAction({ action, emps, devices, onClose, onDone }) {
           </div>
         </>
       ) : <p className="muted">No devices with an IP address.</p>}
+      {action === "delete" && <BlockIdOption block={block} setBlock={setBlock} plural />}
       {busy && <p className="muted">Working through {emps.length} employee(s) — this can take a few seconds per employee…</p>}
       {result && (
         <div style={{ marginTop: 14 }}>
@@ -805,9 +814,10 @@ function DeleteEmployee({ emp, devices, onClose, onDone }) {
   const [sel, setSel] = useState(sdkDevices.map((d) => d.id));
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(null);
+  const [block, setBlock] = useState(true);
   const run = async () => {
     setBusy(true);
-    const r = await apiFetch(`/api/employees/${emp.id}?devices=${sel.join(",")}`, { method: "DELETE" });
+    const r = await apiFetch(`/api/employees/${emp.id}?devices=${sel.join(",")}&suppress=${block ? 1 : 0}`, { method: "DELETE" });
     setBusy(false);
     if (r.ok) {
       toast(`${emp.name} deleted${sel.length ? ` from the software and ${sel.length} device(s)` : ""}`, "success");
@@ -833,8 +843,24 @@ function DeleteEmployee({ emp, devices, onClose, onDone }) {
           </div>
         </>
       )}
+      <BlockIdOption block={block} setBlock={setBlock} code={emp.enroll_no} />
       {results && <DeviceResults results={results} />}
     </Modal>
+  );
+}
+
+// Deleted employees' IDs are blocked by default so a later punch or user import can't re-create them.
+function BlockIdOption({ block, setBlock, code, plural }) {
+  return (
+    <div className="block-opt">
+      <label className="check">
+        <input type="checkbox" checked={block} onChange={(e) => setBlock(e.target.checked)} />
+        Block {plural ? "these IDs" : `ID ${code}`} so devices can't bring {plural ? "them" : "this employee"} back
+      </label>
+      <p className="muted small">{block
+        ? "Recommended. Punches from the ID are held instead of recreating the employee. You can re-enroll or unblock it later under Settings → Integrations → Device users."
+        : "If the person is still enrolled on a terminal, their next punch or user import will create the employee again."}</p>
+    </div>
   );
 }
 

@@ -643,3 +643,7 @@ input:disabled, select:disabled, textarea:disabled { background: var(--hover); c
 .dc-WO, .dc-H { background: var(--hover); }
 .dc .dot-late { position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 1px var(--panel); }
 .dc .bar-extra { position: absolute; left: 0; bottom: 0; width: 3px; background: var(--amber); }
+.map-table td { padding-top: 8px; padding-bottom: 8px; vertical-align: middle; }
+.block-opt { margin-top: 16px; padding: 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); }
+.block-opt p { margin: 4px 0 0 23px; }
+.map-line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-top: 8px; font-size: 12.5px; }

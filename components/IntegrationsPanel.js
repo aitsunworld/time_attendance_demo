@@ -5,6 +5,7 @@ import Link from "next/link";
 import { apiFetch, Modal, useToast, when } from "./ui";
 import Icon from "./icons";
 import { BRANDS, EMPTY, stateOf, STATE, DeviceForm } from "./devices";
+import DeviceUserMapping from "./DeviceUserMapping";
 
 const FILTERS = { q: "", brand: "", status: "", mode: "", branch: "", location: "" };
 const BULK = {
@@ -228,6 +229,8 @@ export default function IntegrationsPanel({ embedded = false }) {
       <p className="muted small" style={{ marginTop: 10 }}>
         Disabled devices are skipped by auto-sync. More tools (import users, set time, re-download, activity history) are on the <Link href="/devices">Devices</Link> page.
       </p>
+
+      <DeviceUserMapping />
 
       {editing && <DeviceForm device={editing} branches={opts.branch} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
       {bulkAdd && <BulkAdd rows={bulkAdd} setRows={setBulkAdd} branches={opts.branch} onClose={() => setBulkAdd(null)} onDone={() => { setBulkAdd(null); load(); }} />}

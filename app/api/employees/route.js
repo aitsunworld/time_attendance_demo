@@ -1,5 +1,7 @@
 import { api, body, csvResponse } from "@/lib/api";
 import { getDb } from "@/lib/db";
+import { NextResponse } from "next/server";
+import { suppressedInfo, unsuppress } from "@/lib/deviceUsers";
 import { employeeFields, devicePin } from "@/lib/validate";
 import { uploadEmployee } from "@/lib/devices";
 import { employeeWhere, dimensionOptions } from "@/lib/employeeFilter";
@@ -68,6 +70,13 @@ export const POST = api(async (req) => {
   const b = await body(req);
   const f = employeeFields(b);
   const pin = devicePin(b);
+  // a deleted employee's ID stays blocked until someone deliberately re-enrolls it
+  const blocked = suppressedInfo(f.enroll_no);
+  if (blocked && !b.reenroll) {
+    return NextResponse.json({ ok: false, code: "suppressed", suppressed: blocked,
+      error: `Code ${f.enroll_no} belonged to ${blocked.former_name || "a deleted employee"} and is blocked. Confirm re-enrollment to reuse it.` }, { status: 409 });
+  }
+  if (blocked) unsuppress(f.enroll_no, { restore: !!b.restore_punches });
   const r = getDb().prepare(`INSERT INTO employees (enroll_no,name,card_no,department,designation,phone,email,shift_id,join_date,active,
       branch,category,location,gender,reporting_manager_id)
     VALUES (@enroll_no,@name,@card_no,@department,@designation,@phone,@email,@shift_id,@join_date,@active,

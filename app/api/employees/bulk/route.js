@@ -1,5 +1,6 @@
-import { api, body, badRequest } from "@/lib/api";
+import { api, currentAdmin, body, badRequest } from "@/lib/api";
 import { getDb } from "@/lib/db";
+import { suppress } from "@/lib/deviceUsers";
 import { deviceCommand, startUploadJob } from "@/lib/devices";
 
 export const dynamic = "force-dynamic";
@@ -52,6 +53,7 @@ export const POST = api(async (req) => {
     return { ok: true, background: true, job: started.job };
   }
 
+  const admin = await currentAdmin();
   const results = await Promise.all(emps.map(async (e) => {
     let per;
     if (b.action === "enable" || b.action === "disable" || b.action === "delete") {
@@ -68,7 +70,11 @@ export const POST = api(async (req) => {
       throw badRequest("Unknown action");
     }
     const failed = per.filter((p) => !p.ok);
-    if (b.action === "delete" && !failed.length) db.prepare("DELETE FROM employees WHERE id=?").run(e.id);
+    if (b.action === "delete" && !failed.length) {
+      // block the deleted IDs from being re-created by devices unless explicitly turned off
+      if (b.suppress !== false) suppress(e, admin?.username);
+      db.prepare("DELETE FROM employees WHERE id=?").run(e.id);
+    }
     return { id: e.id, enroll_no: e.enroll_no, name: e.name, ok: !failed.length, errors: failed.map((f) => `${f.device}: ${f.error}`) };
   }));
 
