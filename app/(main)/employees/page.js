@@ -845,6 +845,7 @@ function DeviceResults({ results }) {
         <div key={r.deviceId} style={{ padding: "4px 0" }}>
           <span className={`badge ${r.ok ? "green" : "red"}`}>{r.ok ? "OK" : "Failed"}</span> {r.device}
           {r.error && <div className="err">{r.error}</div>}
+          {r.note && <div className="muted small">{r.note}</div>}
         </div>
       ))}
     </div>
@@ -858,11 +859,13 @@ function DeviceActions({ emp, devices, onClose }) {
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState(null);
+  const [source, setSource] = useState(pull[0]?.id || "");
+  const targets = sel.filter((x) => x !== Number(source));
   const run = async (action) => {
     if (action === "delete" && !confirm(`Delete ${emp.name} (${emp.enroll_no}) and all their fingerprints/face/card data from the selected device(s)?`)) return;
     setBusy(true);
     setResults(null);
-    const r = await apiFetch(`/api/employees/${emp.id}`, { method: "POST", data: { action, deviceIds: sel, device_password: pin } });
+    const r = await apiFetch(`/api/employees/${emp.id}`, { method: "POST", data: { action, deviceIds: action === "copy" ? targets : sel, device_password: pin, sourceId: Number(source) } });
     setBusy(false);
     if (r.results) setResults(r.results);
     else toast(r.error, "error");
@@ -891,9 +894,23 @@ function DeviceActions({ emp, devices, onClose }) {
             <button className="btn" disabled={busy || !sel.length} onClick={() => run("disable")}>Disable on device</button>
             <button className="btn danger" disabled={busy || !sel.length} onClick={() => run("delete")}>Delete from device</button>
           </div>
+          {pull.length > 1 && (
+            <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--border)" }}>
+              <b>Copy from device</b>
+              <p className="muted small" style={{ margin: "4px 0 10px" }}>Enrolled on one terminal? Copy the card, PIN, fingerprints and face from it to the devices ticked above.</p>
+              <div className="row">
+                <select value={source} onChange={(e) => setSource(Number(e.target.value))} aria-label="Copy from device">
+                  {pull.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.brand === "zkteco" ? "ZKTeco" : "BioMax"})</option>)}
+                </select>
+                <button className="btn primary" disabled={busy || !targets.length} onClick={() => run("copy")}>
+                  Copy to {targets.length} device{targets.length === 1 ? "" : "s"}
+                </button>
+              </div>
+            </div>
+          )}
           {busy && <p className="muted">Working…</p>}
           {results && <DeviceResults results={results} />}
-          <p className="muted small" style={{ marginBottom: 0 }}>Fingerprint/face enrollment is done on the terminal itself with the same enroll number.</p>
+          <p className="muted small" style={{ marginBottom: 0 }}>Fingerprints and faces copy only between terminals of the same brand. Between BioMax and ZKTeco, the name, card and PIN are copied, and fingerprints or faces must be enrolled on that terminal with the same enroll number.</p>
         </>
       )}
     </Modal>

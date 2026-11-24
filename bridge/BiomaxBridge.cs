@@ -93,6 +93,8 @@ static class Program
                     case "adduser": AddUser(); break;
                     case "scan": Scan(); break;
                     case "addusers": AddUsersBatch(); break;
+                    case "getenroll": GetEnroll(); break;
+                    case "putenroll": PutEnroll(); break;
                     case "settime": SetTime(); break;
                     case "clearlogs": ClearLogs(); break;
                     default: Fail("Unknown command: " + cmd, -100); return 2;
@@ -197,6 +199,9 @@ static class Program
         var order = new List<string>();
         FK.FK_EnableDevice(Handle, 0);
         int r = FK.FK_ReadAllUserID(Handle);
+        // HS firmware answers -1 instead of -8 when no user has any fingerprint, PIN, card or face
+        // (e.g. after deleting every user, name-only users can remain). Treat that as an empty list.
+        if (r != 1 && r != -8 && NoEnrollData()) r = -8;
         if (r != 1 && r != -8) throw new Exception("ReadAllUserID failed (" + ErrText(r) + ")");
         if (r == -8) return map;
         bool strId = StrIdUsers();
@@ -233,6 +238,17 @@ static class Program
             }
         }
         return map;
+    }
+
+    // True when the device reports zero fingerprints, passwords, cards and faces.
+    static bool NoEnrollData()
+    {
+        foreach (int idx in new[] { 3, 4, 9, 10 })
+        {
+            int v = 0;
+            if (FK.FK_GetDeviceStatus(Handle, idx, ref v) != 1 || v != 0) return false;
+        }
+        return true;
     }
 
     // Card number stored in backup 11. HS firmware: "IDC_HS1:" + ASCII number in the data; older: the number in apnPassword.
@@ -424,6 +440,100 @@ static class Program
     }
 
     static readonly Random Rng = new Random(Guid.NewGuid().GetHashCode());
+
+    const int EnrollBuf = 20080;
+
+    // Read-only: every enroll record (fingerprints 0-9, PIN 10, card 11, face 12+) of one user, as opaque
+    // "backup|privilege|password|base64" items that putenroll writes back unchanged on another Biomax terminal.
+    // Also returns the decoded card and PIN so they can be copied to other brands.
+    static void GetEnroll()
+    {
+        string id = Get("id", "").Trim();
+        bool strId = StrIdUsers();
+        string idErr = CheckId(strId, id);
+        if (idErr != null) { Fail(idErr, -5); return; }
+        var map = ReadUsers(true);
+        UserRec u;
+        if (!map.TryGetValue(id, out u)) { Out("{\"ok\":true,\"found\":false,\"id\":" + J(id) + "}"); return; }
+        var items = new List<string>();
+        int fingers = 0, faces = 0; string card = "", pin = "";
+        foreach (int b in u.Backups)
+        {
+            byte[] data = new byte[EnrollBuf];
+            int priv = 0, pwd = 0;
+            int r = strId ? FK.FK_GetEnrollData_StringID(Handle, id, b, ref priv, data, ref pwd)
+                          : FK.FK_GetEnrollData(Handle, ParseU(id), b, ref priv, data, ref pwd);
+            if (r != 1) continue;
+            int len = data.Length;
+            while (len > 0 && data[len - 1] == 0) len--;
+            items.Add(b + "|" + priv + "|" + pwd + "|" + Convert.ToBase64String(data, 0, len));
+            if (b < 10) fingers++;
+            else if (b == 10) pin = DecodePin(data, pwd);
+            else if (b == 11) card = ReadCard(strId, id);
+            else faces++;
+        }
+        var sb = new StringBuilder();
+        for (int i = 0; i < items.Count; i++) { if (i > 0) sb.Append(','); sb.Append(J(items[i])); }
+        Out("{\"ok\":true,\"found\":true,\"brand\":\"biomax\",\"id\":" + J(id) + ",\"name\":" + J(u.Name) + ",\"privilege\":" + u.Privilege +
+            ",\"card\":" + J(card) + ",\"pin\":" + J(pin) + ",\"fingers\":" + fingers + ",\"faces\":" + faces + ",\"items\":[" + sb + "]}");
+    }
+
+    // Writes items from getenroll (file: one item per line) for --id, then sets --name.
+    static void PutEnroll()
+    {
+        string id = Get("id", "").Trim(), name = Get("name", ""), path = Get("file", "");
+        bool strId = StrIdUsers();
+        string idErr = CheckId(strId, id);
+        if (idErr != null) { Fail(idErr, -5); return; }
+        if (!System.IO.File.Exists(path)) { Fail("Enroll data file not found", -5); return; }
+        FK.FK_EnableDevice(Handle, 0);
+        int written = 0; var errors = new List<string>();
+        foreach (string line in System.IO.File.ReadAllLines(path, Encoding.ASCII))
+        {
+            string[] p = line.Trim().Split('|');
+            if (p.Length != 4) continue;
+            int b = int.Parse(p[0], CultureInfo.InvariantCulture), priv = int.Parse(p[1], CultureInfo.InvariantCulture), pwd = int.Parse(p[2], CultureInfo.InvariantCulture);
+            byte[] raw = Convert.FromBase64String(p[3]);
+            byte[] data = new byte[Math.Max(EnrollBuf, raw.Length)];
+            Array.Copy(raw, data, raw.Length);
+            int r = strId ? FK.FK_PutEnrollData_StringID(Handle, id, b, priv, data, pwd)
+                          : FK.FK_PutEnrollData(Handle, ParseU(id), b, priv, data, pwd);
+            if (r == 1) written++; else errors.Add(BackupName(b) + ": " + ErrText(r));
+        }
+        if (written > 0)
+        {
+            int r = FK.FK_SaveEnrollData(Handle);
+            if (r != 1) { Fail("SaveEnrollData failed (" + ErrText(r) + ")", r); return; }
+        }
+        if (written == 0 && errors.Count > 0) { Fail("Nothing was written: " + string.Join("; ", errors), -6); return; }
+        if (name.Length > 0)
+        {
+            int r = strId ? FK.FK_SetUserName_StringID(Handle, id, name) : FK.FK_SetUserName(Handle, ParseU(id), name);
+            if (r != 1) errors.Add("name: " + ErrText(r));
+        }
+        Out("{\"ok\":true,\"written\":" + written + ",\"warnings\":" + J(string.Join("; ", errors)) + "}");
+    }
+
+    static string BackupName(int b) { return b < 10 ? "fingerprint " + (b + 1) : b == 10 ? "PIN" : b == 11 ? "card" : "face"; }
+
+    // Backup 10: "PWD_HS1:" + 32 encrypted bytes (HS firmware), else the plain number in apnPassword.
+    static string DecodePin(byte[] data, int pwd)
+    {
+        if (Encoding.ASCII.GetString(data, 0, 8) == "PWD_HS1:")
+        {
+            int key = 12415; var sb = new StringBuilder();
+            for (int i = 0; i < 32; i++)
+            {
+                byte o = data[8 + i];
+                byte c = (byte)(o ^ (byte)(key >> 8));
+                key = unchecked((o + key) * 28904 + 35756);
+                if (c == 0) break;
+                sb.Append((char)c);
+            }
+            return sb.ToString();
+        }
+        return pwd > 0 ? pwd.ToString(CultureInfo.InvariantCulture) : "";
+    }
 
     // Minimal reader for flat {"key":"value"} JSON lines written by the app (string values only).
     static string JsonField(string json, string key)

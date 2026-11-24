@@ -1,6 +1,6 @@
 import { api, body, badRequest } from "@/lib/api";
 import { getDb } from "@/lib/db";
-import { deviceCommand, uploadEmployee } from "@/lib/devices";
+import { deviceCommand, uploadEmployee, copyEnrollment } from "@/lib/devices";
 import { employeeFields, devicePin } from "@/lib/validate";
 import { decodeVerify } from "@/lib/punch";
 import { monthlySummary } from "@/lib/reports";
@@ -63,13 +63,22 @@ export const DELETE = api(async (req, { id }) => {
   return { ok: true, devices };
 });
 
-// Device actions: {action: upload|enable|disable|delete, deviceIds: [..], device_password?}
+// Device actions: {action: upload|enable|disable|delete|copy, deviceIds: [..], device_password?, sourceId? (copy)}
 export const POST = api(async (req, { id }) => {
   const b = await body(req);
   const e = getEmp(id);
   const ids = deviceIdsOf(b);
   if (!ids.length) throw badRequest("Select at least one device");
   let results;
+  if (b.action === "copy") {
+    // copy card / PIN / fingerprints / face from b.sourceId to the selected devices
+    const sourceId = Number(b.sourceId);
+    if (!sourceId) throw badRequest("Choose the device to copy from");
+    if (!ids.some((d) => d !== sourceId)) throw badRequest("Select at least one device other than the source");
+    const r = await copyEnrollment(e, sourceId, ids);
+    if (!r.results) return { ok: false, error: r.error };
+    return r;
+  }
   if (b.action === "upload") {
     results = await uploadEmployee(ids, e, devicePin(b));
   } else {

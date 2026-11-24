@@ -57,6 +57,8 @@ static class Program
                     case "enable": EnableUser(); break;
                     case "adduser": AddUser(); break;
                     case "deluser": DelUser(); break;
+                    case "getenroll": GetEnroll(); break;
+                    case "putenroll": PutEnroll(); break;
                     case "settime": SetTime(); break;
                     case "clearlogs": ClearLogs(); break;
                     default: Fail("Unknown command: " + cmd, -100); return 2;
@@ -221,6 +223,85 @@ static class Program
         }
         try { Zk.RefreshData(M); } catch { }
         Out("{\"ok\":true,\"saved\":" + J(exists ? "updated" : "created") + "}");
+    }
+
+    // Read-only: card, PIN, fingerprint templates (0-9) and face template of one user, as opaque items
+    // "F|index|flag|template" / "V|index|length|template" that putenroll writes back on another ZKTeco terminal.
+    static void GetEnroll()
+    {
+        string id = Get("id", "").Trim();
+        string name, pwd; int priv; bool en;
+        Zk.EnableDevice(M, false);
+        Zk.ReadAllUserID(M);
+        try { Zk.ReadAllTemplate(M); } catch { }
+        if (!GetUser(id, out name, out pwd, out priv, out en)) { Out("{\"ok\":true,\"found\":false,\"id\":" + J(id) + "}"); return; }
+        string card = "";
+        try { string c; if (Zk.GetStrCardNumber(out c)) card = Clean(c); } catch { }
+        if (card == "0") card = "";
+        var items = new List<string>();
+        int fingers = 0, faces = 0;
+        for (int i = 0; i < 10; i++)
+        {
+            try
+            {
+                int flag = 0, len = 0; string tmp = "";
+                if (Zk.GetUserTmpExStr(M, id, i, out flag, out tmp, out len) && !string.IsNullOrEmpty(tmp))
+                { items.Add("F|" + i + "|" + flag + "|" + tmp); fingers++; }
+            }
+            catch { }
+        }
+        try
+        {
+            string face = ""; int flen = 0;
+            if (Zk.GetUserFaceStr(M, id, 50, ref face, ref flen) && !string.IsNullOrEmpty(face))
+            { items.Add("V|50|" + flen + "|" + face); faces++; }
+        }
+        catch { }
+        var sb = new StringBuilder();
+        for (int i = 0; i < items.Count; i++) { if (i > 0) sb.Append(','); sb.Append(J(items[i])); }
+        Out("{\"ok\":true,\"found\":true,\"brand\":\"zkteco\",\"id\":" + J(id) + ",\"name\":" + J(Clean(name)) + ",\"privilege\":" + priv +
+            ",\"card\":" + J(card) + ",\"pin\":" + J(Clean(pwd)) + ",\"fingers\":" + fingers + ",\"faces\":" + faces + ",\"items\":[" + sb + "]}");
+    }
+
+    // Creates/updates --id with --name, --card, --userpwd, --privilege, then writes the template items in --file.
+    static void PutEnroll()
+    {
+        string id = Get("id", "").Trim(), name = Get("name", ""), card = Get("card", ""), pin = Get("userpwd", ""), path = Get("file", "");
+        if (id.Length == 0) { Fail("Enroll number is required", -5); return; }
+        string oldName, oldPwd; int priv; bool en;
+        bool exists = GetUser(id, out oldName, out oldPwd, out priv, out en);
+        if (!exists) { priv = 0; en = true; oldPwd = ""; }
+        priv = GetInt("privilege", priv);
+        Zk.EnableDevice(M, false);
+        try
+        {
+            if (card.Length > 0) Zk.SetStrCardNumber(card);
+            else if (exists) { string c; if (Zk.GetStrCardNumber(out c)) Zk.SetStrCardNumber(c); }
+            else Zk.SetStrCardNumber("0");
+        }
+        catch { }
+        if (!Zk.SSR_SetUserInfo(M, id, name.Length > 0 ? name : oldName, pin.Length > 0 ? pin : oldPwd, priv, true))
+        { Fail("SetUserInfo failed (error " + LastError() + ")", LastError()); return; }
+        int written = 0; var errors = new List<string>();
+        if (path.Length > 0 && System.IO.File.Exists(path))
+        {
+            foreach (string line in System.IO.File.ReadAllLines(path, Encoding.ASCII))
+            {
+                string[] p = line.Trim().Split(new[] { '|' }, 4);
+                if (p.Length != 4) continue;
+                int idx = int.Parse(p[1], CultureInfo.InvariantCulture), n = int.Parse(p[2], CultureInfo.InvariantCulture);
+                bool ok = false;
+                try
+                {
+                    if (p[0] == "F") ok = Zk.SetUserTmpExStr(M, id, idx, n, p[3]);
+                    else if (p[0] == "V") ok = Zk.SetUserFaceStr(M, id, idx, p[3], n);
+                }
+                catch (Exception ex) { errors.Add((p[0] == "F" ? "fingerprint " + (idx + 1) : "face") + ": " + ex.Message); continue; }
+                if (ok) written++; else errors.Add((p[0] == "F" ? "fingerprint " + (idx + 1) : "face") + ": error " + LastError());
+            }
+        }
+        try { Zk.RefreshData(M); } catch { }
+        Out("{\"ok\":true,\"written\":" + written + ",\"saved\":" + J(exists ? "updated" : "created") + ",\"warnings\":" + J(string.Join("; ", errors)) + "}");
     }
 
     static void DelUser()
