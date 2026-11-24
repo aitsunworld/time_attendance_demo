@@ -1,10 +1,11 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, Modal, Field, useToast, setQuery, initials, StatusBadge } from "@/components/ui";
 import { avatarColor } from "@/components/Topbar";
 import Icon from "@/components/icons";
 import { DocumentsPanel, BiometricsPanel } from "@/components/EmployeeExtras";
+import { ProgressBar, ProgressBarHeader, ProgressBarLabel, ProgressBarValue, ProgressBarTrack } from "@/components/ui/progress-bar";
 
 const EMPTY = { enroll_no: "", name: "", department: "", designation: "", phone: "", email: "", shift_id: "", join_date: "", active: 1,
   branch: "", category: "", location: "", gender: "", reporting_manager_id: "" };
@@ -233,7 +234,11 @@ export default function EmployeesPage() {
       )}
       {pushing && <DeviceActions emp={pushing} devices={devices} onClose={() => setPushing(null)} />}
       {deleting && <DeleteEmployee emp={deleting} devices={devices} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); setProfile(null); load(); }} />}
-      {bulk && (
+      {bulk === "delete" && (
+        <BulkDelete emps={markedList} devices={devices} onClose={() => setBulk(null)}
+          onDone={(remaining) => { setBulk(null); setMarked(new Map(markedList.filter((e) => remaining.includes(e.id)).map((e) => [e.id, e]))); setProfile(null); load(); }} />
+      )}
+      {bulk && bulk !== "delete" && (
         <BulkAction action={bulk} emps={markedList} devices={devices} onClose={() => setBulk(null)}
           onDone={(remaining) => { setBulk(null); setMarked(new Map(markedList.filter((e) => remaining.includes(e.id)).map((e) => [e.id, e]))); setJobTick((t) => t + 1); load(); }} />
       )}
@@ -845,6 +850,150 @@ function DeleteEmployee({ emp, devices, onClose, onDone }) {
       )}
       <BlockIdOption block={block} setBlock={setBlock} code={emp.enroll_no} />
       {results && <DeviceResults results={results} />}
+    </Modal>
+  );
+}
+
+// Bulk delete with live progress: employees are deleted one at a time (each call removes them from the ticked
+// devices, blocks the ID if chosen, then deletes the record), so progress and per-device results show as they happen.
+function BulkDelete({ emps, devices, onClose, onDone }) {
+  const sdkDevices = devices.filter((d) => d.ip);
+  const [sel, setSel] = useState(sdkDevices.map((d) => d.id));
+  const [block, setBlock] = useState(true);
+  const [phase, setPhase] = useState("confirm"); // confirm | running | done
+  const [items, setItems] = useState(() => emps.map((e) => ({ id: e.id, name: e.name, enroll_no: e.enroll_no, state: "queued", devices: [], error: "" })));
+  const [current, setCurrent] = useState(null);
+  const stopRef = useRef(false);
+  const [stopping, setStopping] = useState(false);
+  const devName = Object.fromEntries(devices.map((d) => [d.id, d.name]));
+
+  const run = async (only) => {
+    const ids = only || items.map((i) => i.id);
+    stopRef.current = false;
+    setStopping(false);
+    setPhase("running");
+    setItems((list) => list.map((i) => (ids.includes(i.id) ? { ...i, state: "queued", devices: [], error: "" } : i)));
+    for (const id of ids) {
+      if (stopRef.current) {
+        setItems((list) => list.map((i) => (i.id === id ? { ...i, state: "skipped", error: "Stopped before this employee" } : i)));
+        continue;
+      }
+      const emp = items.find((i) => i.id === id);
+      setCurrent({ ...emp, step: sel.length ? `Removing from ${sel.length} device${sel.length === 1 ? "" : "s"}${block ? " and blocking the ID" : ""}…` : block ? "Blocking the ID and deleting the record…" : "Deleting the record…" });
+      setItems((list) => list.map((i) => (i.id === id ? { ...i, state: "running", devices: sel.map((d) => ({ deviceId: d, device: devName[d], state: "running" })) } : i)));
+      const r = await apiFetch(`/api/employees/${id}?devices=${sel.join(",")}&suppress=${block ? 1 : 0}`, { method: "DELETE" });
+      const devs = (r.devices || []).map((d) => ({ ...d, state: d.ok ? "done" : "error" }));
+      setItems((list) => list.map((i) => (i.id === id ? {
+        ...i, state: r.ok ? "done" : "error", blocked: !!r.suppressed, error: r.ok ? "" : r.error || "Failed",
+        devices: devs.length ? devs : r.ok ? [] : sel.map((d) => ({ deviceId: d, device: devName[d], state: "skipped" })),
+      } : i)));
+    }
+    setCurrent(null);
+    setPhase("done");
+  };
+
+  const total = items.length;
+  const finished = items.filter((i) => ["done", "error", "skipped"].includes(i.state)).length;
+  const counts = {
+    deleted: items.filter((i) => i.state === "done").length,
+    blocked: items.filter((i) => i.state === "done" && i.blocked).length,
+    errors: items.filter((i) => i.state === "error").length,
+    skipped: items.filter((i) => i.state === "skipped").length,
+    devOk: items.reduce((a, i) => a + i.devices.filter((d) => d.state === "done").length, 0),
+    devErr: items.reduce((a, i) => a + i.devices.filter((d) => d.state === "error").length, 0),
+  };
+  const unfinished = items.filter((i) => i.state === "error" || i.state === "skipped").map((i) => i.id);
+  const close = () => onDone(unfinished);
+  const tone = phase === "done" ? (counts.errors ? "amber" : "green") : "primary";
+
+  return (
+    <Modal title={phase === "confirm" ? `Delete ${total} employee${total === 1 ? "" : "s"}` : phase === "running" ? "Deleting employees…" : "Bulk delete finished"}
+      onClose={phase === "running" ? () => {} : phase === "done" ? close : onClose} wide
+      footer={phase === "confirm" ? <>
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn danger" onClick={() => run()}><Icon name="trash" size={15} />Delete {total}</button>
+        </> : phase === "running" ? <>
+          <span className="muted small" style={{ marginRight: "auto" }}>Keep this window open until it finishes.</span>
+          <button className="btn" disabled={stopping} onClick={() => { stopRef.current = true; setStopping(true); }}>{stopping ? "Stopping after this one…" : "Stop"}</button>
+        </> : <>
+          {unfinished.length > 0 && <button className="btn" onClick={() => run(unfinished)}><Icon name="refresh" size={15} />Retry {unfinished.length} unfinished</button>}
+          <button className="btn primary" onClick={close}>Close &amp; refresh</button>
+        </>}>
+
+      {phase === "confirm" && <>
+        <p style={{ marginTop: 0 }}>{BULK.delete.note}</p>
+        <div className="bd-names">{items.map((e) => <span key={e.id} className="chip">{e.enroll_no} · {e.name}</span>)}</div>
+        {sdkDevices.length > 0 ? (
+          <>
+            <div className="field" style={{ margin: "14px 0 6px" }}>Also delete from devices:</div>
+            <div className="grid" style={{ gap: 6 }}>
+              {sdkDevices.map((d) => (
+                <label key={d.id} className="check">
+                  <input type="checkbox" checked={sel.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...sel, d.id] : sel.filter((x) => x !== d.id))} />
+                  <span className={`dot ${d.status}`} />{d.name} <span className="muted small">{d.ip}</span>
+                </label>
+              ))}
+            </div>
+          </>
+        ) : <p className="muted">No devices with an IP address; employees are removed from the software only.</p>}
+        <BlockIdOption block={block} setBlock={setBlock} plural={total > 1} code={items[0]?.enroll_no} />
+      </>}
+
+      {phase !== "confirm" && <>
+        <ProgressBar value={finished} maxValue={total || 1} valueLabel={`${finished} of ${total} · ${Math.round((finished / (total || 1)) * 100)}%`} tone={tone}>
+          <ProgressBarHeader>
+            <ProgressBarLabel>{phase === "running" ? "Deleting employees" : counts.errors ? "Finished with errors" : "All done"}</ProgressBarLabel>
+            <ProgressBarValue />
+          </ProgressBarHeader>
+          <ProgressBarTrack />
+        </ProgressBar>
+
+        {phase === "running" && current && (
+          <div className="bd-current" aria-live="polite">
+            <span className="spinner" />
+            <div><b>{current.name}</b> <span className="muted mono">#{current.enroll_no}</span><div className="muted small">{current.step}</div></div>
+          </div>
+        )}
+
+        {phase === "done" && (
+          <div className="bd-summary">
+            <div><b className="tnum" style={{ color: "var(--green)" }}>{counts.deleted}</b><span>deleted</span></div>
+            <div><b className="tnum">{counts.blocked}</b><span>IDs blocked</span></div>
+            <div><b className="tnum">{counts.devOk}</b><span>device removals</span></div>
+            <div><b className="tnum" style={{ color: counts.errors ? "var(--red)" : undefined }}>{counts.errors}</b><span>errors</span></div>
+            {counts.skipped > 0 && <div><b className="tnum" style={{ color: "var(--amber)" }}>{counts.skipped}</b><span>skipped</span></div>}
+          </div>
+        )}
+
+        <div className="bd-list" role="list">
+          {items.map((i) => (
+            <div key={i.id} className={`bd-item st-${i.state}`} role="listitem">
+              <span className="bd-ic" aria-label={i.state}>
+                {i.state === "running" ? <span className="spinner" /> : <Icon name={i.state === "done" ? "check" : i.state === "error" ? "alert" : i.state === "skipped" ? "x" : "clock"} size={14} />}
+              </span>
+              <div className="bd-main">
+                <div><b>{i.name}</b> <span className="muted mono small">#{i.enroll_no}</span>
+                  {i.state === "done" && i.blocked && <span className="badge red" style={{ marginLeft: 6 }}>ID blocked</span>}
+                  {i.state === "done" && !i.blocked && <span className="badge" style={{ marginLeft: 6 }}>ID not blocked</span>}
+                </div>
+                {i.devices.length > 0 && (
+                  <div className="bd-devs">
+                    {i.devices.map((d) => (
+                      <span key={d.deviceId} className={`bd-dev st-${d.state}`} title={d.error || ""}>
+                        {d.state === "running" ? <span className="spinner" style={{ width: 10, height: 10 }} /> : <Icon name={d.state === "done" ? "check" : d.state === "error" ? "x" : "clock"} size={11} />}
+                        {d.device || `#${d.deviceId}`}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {i.error && <div className={i.state === "error" ? "err" : "muted small"}>{i.error}</div>}
+              </div>
+              <span className="bd-state">{{ queued: "Waiting", running: "Working…", done: "Deleted", error: "Failed", skipped: "Skipped" }[i.state]}</span>
+            </div>
+          ))}
+        </div>
+        {phase === "done" && counts.errors > 0 && <p className="muted small" style={{ marginBottom: 0 }}>Employees that failed were kept in the software (usually because a device couldn't be reached) and stay selected so you can retry.</p>}
+      </>}
     </Modal>
   );
 }
