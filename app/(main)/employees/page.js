@@ -1,120 +1,209 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { apiFetch, Modal, Field, useToast } from "@/components/ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { apiFetch, Modal, Field, useToast, setQuery, initials, StatusBadge } from "@/components/ui";
+import { avatarColor } from "@/components/Topbar";
+import Icon from "@/components/icons";
+import { DocumentsPanel, BiometricsPanel } from "@/components/EmployeeExtras";
 
-const EMPTY = { enroll_no: "", name: "", department: "", designation: "", phone: "", email: "", shift_id: "", join_date: "", active: 1 };
+const EMPTY = { enroll_no: "", name: "", department: "", designation: "", phone: "", email: "", shift_id: "", join_date: "", active: 1,
+  branch: "", category: "", location: "", gender: "", reporting_manager_id: "" };
+const FILTERS = { code: "", name: "", branch: "", department: "", category: "", location: "", status: "working" };
+const DIMS = [["branch", "Branch", "branches"], ["department", "Department", "departments"], ["category", "Category", "categories"], ["location", "Location", "locations"]];
+// CSV columns: same labels as the export so an exported file can be edited and imported back
+const CSV_MAP = {
+  "enroll no": "enroll_no", code: "enroll_no", "employee code": "enroll_no", name: "name", "employee name": "name", "card no": "card_no",
+  branch: "branch", department: "department", category: "category", location: "location", designation: "designation", gender: "gender",
+  phone: "phone", email: "email", shift: "shift", "reporting manager code": "manager_code", "join date": "join_date", status: "status",
+};
 
 export default function EmployeesPage() {
   const toast = useToast();
-  const [q, setQ] = useState("");
+  const [f, setF] = useState(null);
+  const [sort, setSort] = useState({ key: "code", dir: "asc" });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [data, setData] = useState(null);
   const [shifts, setShifts] = useState([]);
   const [devices, setDevices] = useState([]);
   const [editing, setEditing] = useState(null);
   const [pushing, setPushing] = useState(null);
-
-  const load = useCallback(async () => {
-    const r = await apiFetch(`/api/employees?q=${encodeURIComponent(q)}`);
-    if (r.ok) setData(r);
-  }, [q]);
+  const [deleting, setDeleting] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [profileTab, setProfileTab] = useState("overview");
+  const [importing, setImporting] = useState(false);
+  const [assigning, setAssigning] = useState(false);
+  const [rowMenu, setRowMenu] = useState(null);
 
   useEffect(() => {
-    const t = setTimeout(load, 250);
+    const p = new URLSearchParams(window.location.search);
+    setF(Object.fromEntries(Object.entries(FILTERS).map(([k, v]) => [k, p.get(k) ?? v])));
+    if (p.get("open")) setProfile(Number(p.get("open")));
+  }, []);
+
+  const query = useMemo(() => f && new URLSearchParams({ ...f, sort: sort.key, dir: sort.dir }).toString(), [f, sort]);
+
+  const load = useCallback(async () => {
+    if (!query) return;
+    const r = await apiFetch(`/api/employees?${query}&page=${page}&pageSize=${pageSize}`);
+    if (r.ok) setData(r);
+    else toast(r.error, "error");
+  }, [query, page, pageSize, toast]);
+
+  useEffect(() => {
+    if (!f) return;
+    setQuery(Object.fromEntries(Object.entries(f).filter(([k, v]) => v !== FILTERS[k])));
+    const t = setTimeout(load, 200);
     return () => clearTimeout(t);
-  }, [load]);
+  }, [load, f]);
 
   useEffect(() => {
     apiFetch("/api/shifts").then((r) => r.ok && setShifts(r.shifts));
     apiFetch("/api/devices").then((r) => r.ok && setDevices(r.devices));
   }, []);
 
-  const [deleting, setDeleting] = useState(null);
-  const remove = (e) => setDeleting(e);
+  const setFilter = (k, v) => { setF((x) => ({ ...x, [k]: v })); setPage(1); };
+  const filtersOn = f ? Object.entries(f).filter(([k, v]) => v !== FILTERS[k]).length : 0;
+  const toggleSort = (key) => setSort((s) => ({ key, dir: s.key === key && s.dir === "asc" ? "desc" : "asc" }));
 
-  // Bulk selection ("mark")
-  const [marked, setMarked] = useState(() => new Set());
-  const [bulk, setBulk] = useState(null); // action name while the bulk dialog is open
+  // selection persists across pages
+  const [marked, setMarked] = useState(() => new Map());
+  const [bulk, setBulk] = useState(null);
+  const [jobTick, setJobTick] = useState(0); // bump to (re)start watching the background device upload
   const visible = data?.employees || [];
   const allMarked = visible.length > 0 && visible.every((e) => marked.has(e.id));
-  const toggle = (id) => setMarked((m) => { const n = new Set(m); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const toggle = (e) => setMarked((m) => { const n = new Map(m); n.has(e.id) ? n.delete(e.id) : n.set(e.id, e); return n; });
   const toggleAll = () => setMarked((m) => {
-    const n = new Set(m);
-    if (allMarked) visible.forEach((e) => n.delete(e.id)); else visible.forEach((e) => n.add(e.id));
+    const n = new Map(m);
+    if (allMarked) visible.forEach((e) => n.delete(e.id)); else visible.forEach((e) => n.set(e.id, e));
     return n;
   });
-  const markedList = visible.filter((e) => marked.has(e.id));
+  const markedList = [...marked.values()];
   const runSimple = async (action) => {
-    const r = await apiFetch("/api/employees/bulk", { method: "POST", data: { action, ids: [...marked] } });
-    toast(r.ok ? `${r.done} employee(s) ${action}d` : r.error, r.ok ? "success" : "error");
+    const r = await apiFetch("/api/employees/bulk", { method: "POST", data: { action, ids: [...marked.keys()] } });
+    toast(r.ok ? `${r.done} employee(s) marked ${action === "activate" ? "working" : "inactive"}` : r.error, r.ok ? "success" : "error");
     load();
   };
+  const exportUrl = `/api/employees?${query || ""}&format=csv`;
 
-  // Excel import + background upload progress
-  const [importing, setImporting] = useState(false);
-  const [jobTick, setJobTick] = useState(0); // bump to start watching the upload job
+  if (!f) return null;
+  const c = data?.counts;
 
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Employees</h1>
-          <p>Enroll number must match the user ID on the device. New and imported employees are added to the devices automatically.</p>
+          <p>Everyone who can punch on your devices. The code must match the user ID on the terminal.</p>
         </div>
         <div className="row">
-          <button className="btn" onClick={() => setImporting(true)}>Import Excel</button>
-          <a className="btn" href="/api/employees?format=csv">Export CSV</a>
-          <button className="btn primary" onClick={() => setEditing({ ...EMPTY, shift_id: shifts[0]?.id || "" })}>+ Add employee</button>
+          <button className="btn" onClick={() => setImporting(true)}><Icon name="upload" size={16} />Import</button>
+          <a className="btn" href={exportUrl}><Icon name="download" size={16} />Export</a>
+          <button className="btn primary" onClick={() => setEditing({ ...EMPTY, shift_id: shifts[0]?.id || "" })}><Icon name="plus" size={16} />Add employee</button>
         </div>
       </div>
 
-      <div className="filters">
-        <input placeholder="Search name, enroll no, department…" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 300 }} />
-        {data && <span className="muted">{data.employees.length} employee(s)</span>}
+      <div className="tabs">
+        {[["working", "Working", c?.working], ["inactive", "Inactive", c?.inactive], ["all", "All", c?.total]].map(([k, l, n]) => (
+          <button key={k} className={f.status === k ? "active" : ""} onClick={() => setFilter("status", k)}>
+            {l} {n !== undefined && <span className="badge" style={{ marginLeft: 4 }}>{n}</span>}
+          </button>
+        ))}
+      </div>
+
+      <div className="emp-filters">
+        <div className="input-icon">
+          <Icon name="search" size={15} />
+          <input placeholder="Code" value={f.code} onChange={(e) => setFilter("code", e.target.value)} style={{ width: 110 }} aria-label="Employee code" />
+        </div>
+        <div className="input-icon">
+          <Icon name="search" size={15} />
+          <input placeholder="Name" value={f.name} onChange={(e) => setFilter("name", e.target.value)} style={{ width: 200 }} aria-label="Employee name" />
+        </div>
+        {DIMS.map(([k, label, plural]) => (
+          <select key={k} value={f[k]} onChange={(e) => setFilter(k, e.target.value)} aria-label={label} className={f[k] ? "on" : ""}>
+            <option value="">All {plural}</option>
+            {(data?.options?.[k] || []).map((o) => <option key={o} value={o}>{o}</option>)}
+            <option value="__none__">— Not set —</option>
+          </select>
+        ))}
+        {filtersOn > 0 && <button className="btn ghost sm" onClick={() => { setF(FILTERS); setPage(1); }}><Icon name="x" size={14} />Clear</button>}
       </div>
 
       <UploadProgress tick={jobTick} />
 
       {marked.size > 0 && (
-        <div className="card row" style={{ marginBottom: 12, padding: "10px 14px", justifyContent: "space-between", background: "var(--primary-soft)" }}>
+        <div className="selbar">
           <b>{marked.size} selected</b>
-          <div className="row">
-            <button className="btn sm" onClick={() => setBulk("upload")}>Upload to devices</button>
-            <button className="btn sm" onClick={() => setBulk("enable")}>Enable on devices</button>
-            <button className="btn sm" onClick={() => setBulk("disable")}>Disable on devices</button>
-            <button className="btn sm" onClick={() => runSimple("activate")}>Mark active</button>
-            <button className="btn sm" onClick={() => runSimple("deactivate")}>Mark inactive</button>
-            <button className="btn sm danger" onClick={() => setBulk("delete")}>Delete selected</button>
-            <button className="btn sm link" onClick={() => setMarked(new Set())}>Clear</button>
-          </div>
+          <button className="btn sm link" onClick={() => setMarked(new Map())}>Clear</button>
+          <div style={{ flex: 1 }} />
+          <button className="btn sm" onClick={() => setAssigning(true)}><Icon name="hierarchy" size={14} />Assign…</button>
+          <button className="btn sm" onClick={() => setBulk("upload")}>Upload to devices</button>
+          <button className="btn sm" onClick={() => setBulk("enable")}>Enable on devices</button>
+          <button className="btn sm" onClick={() => setBulk("disable")}>Disable on devices</button>
+          <button className="btn sm" onClick={() => runSimple("activate")}>Mark working</button>
+          <button className="btn sm" onClick={() => runSimple("deactivate")}>Mark inactive</button>
+          <button className="btn sm danger" onClick={() => setBulk("delete")}><Icon name="trash" size={14} />Delete</button>
         </div>
       )}
 
       <div className="table-wrap">
-        <table>
+        <table className="emp-table">
           <thead>
             <tr>
-              <th style={{ width: 36 }}><input type="checkbox" checked={allMarked} onChange={toggleAll} aria-label="Select all" /></th>
-              <th>Enroll No</th><th>Name</th><th>Card No</th><th>Department</th><th>Designation</th><th>Shift</th><th>Last punch</th><th>Status</th><th></th>
+              <th style={{ width: 40 }}><input type="checkbox" checked={allMarked} onChange={toggleAll} aria-label="Select all on this page" /></th>
+              <Th k="name" sort={sort} onSort={toggleSort}>Employee</Th>
+              <Th k="code" sort={sort} onSort={toggleSort}>Code</Th>
+              <Th k="branch" sort={sort} onSort={toggleSort}>Branch</Th>
+              <Th k="department" sort={sort} onSort={toggleSort}>Department</Th>
+              <Th k="category" sort={sort} onSort={toggleSort}>Category</Th>
+              <Th k="location" sort={sort} onSort={toggleSort}>Location</Th>
+              <th>Shift</th>
+              <th>Reporting manager</th>
+              <Th k="last_punch" sort={sort} onSort={toggleSort}>Last punch</Th>
+              <th style={{ width: 48 }} />
             </tr>
           </thead>
           <tbody>
-            {!data && <tr><td colSpan={10} className="empty">Loading…</td></tr>}
-            {data?.employees.length === 0 && <tr><td colSpan={10} className="empty">No employees found</td></tr>}
+            {!data && Array.from({ length: 8 }, (_, i) => <tr key={i}><td colSpan={11}><div className="skeleton" style={{ height: 22 }} /></td></tr>)}
+            {data?.employees.length === 0 && (
+              <tr><td colSpan={11} className="empty">
+                No employees match these filters.{filtersOn > 0 && <> <button className="btn link" onClick={() => setF(FILTERS)}>Clear filters</button></>}
+              </td></tr>
+            )}
             {data?.employees.map((e) => (
-              <tr key={e.id} style={marked.has(e.id) ? { background: "var(--primary-soft)" } : undefined}>
-                <td><input type="checkbox" checked={marked.has(e.id)} onChange={() => toggle(e.id)} aria-label={`Select ${e.name}`} /></td>
+              <tr key={e.id} className={marked.has(e.id) ? "sel" : ""} onClick={() => { setProfileTab("overview"); setProfile(e.id); }} style={{ cursor: "pointer" }}>
+                <td onClick={(ev) => ev.stopPropagation()}><input type="checkbox" checked={marked.has(e.id)} onChange={() => toggle(e)} aria-label={`Select ${e.name}`} /></td>
+                <td>
+                  <div className="person">
+                    <span className="avatar" style={{ background: avatarColor(e.name), opacity: e.active ? 1 : 0.5 }}>{initials(e.name)}</span>
+                    <div><b>{e.name}</b><span>{e.designation || "—"}{!e.active && " · Inactive"}</span></div>
+                  </div>
+                </td>
                 <td className="mono">{e.enroll_no}</td>
-                <td><b>{e.name}</b></td>
-                <td className="mono">{e.card_no || <span className="muted">-</span>}</td>
-                <td>{e.department || <span className="muted">-</span>}</td>
-                <td>{e.designation || <span className="muted">-</span>}</td>
-                <td>{e.shift_name || <span className="muted">-</span>}</td>
-                <td className="mono">{e.last_punch || <span className="muted">never</span>}</td>
-                <td><span className={`badge ${e.active ? "green" : ""}`}>{e.active ? "Active" : "Inactive"}</span></td>
-                <td className="num">
-                  <button className="btn sm" onClick={() => setEditing({ ...e, shift_id: e.shift_id || "" })}>Edit</button>{" "}
-                  <button className="btn sm" onClick={() => setPushing(e)}>Device actions</button>{" "}
-                  <button className="btn sm danger" onClick={() => remove(e)}>Delete</button>
+                <td>{e.branch || <span className="muted">—</span>}</td>
+                <td>{e.department || <span className="muted">—</span>}</td>
+                <td>{e.category ? <span className="badge">{e.category}</span> : <span className="muted">—</span>}</td>
+                <td>{e.location || <span className="muted">—</span>}</td>
+                <td>{e.shift_name || <span className="muted">—</span>}</td>
+                <td>{e.manager_name ? <span>{e.manager_name} <span className="muted small">{e.manager_code}</span></span> : <span className="muted">—</span>}</td>
+                <td><LastPunch t={e.last_punch} /></td>
+                <td onClick={(ev) => ev.stopPropagation()} style={{ position: "relative" }}>
+                  <button className="icon-btn" style={{ width: 30, height: 30, border: 0, background: "none" }} onClick={() => setRowMenu(rowMenu === e.id ? null : e.id)} aria-label="Actions"><Icon name="more" /></button>
+                  {rowMenu === e.id && (
+                    <>
+                      <div style={{ position: "fixed", inset: 0, zIndex: 30 }} onClick={() => setRowMenu(null)} />
+                      <div className="menu">
+                        <button onClick={() => { setRowMenu(null); setEditing({ ...e, shift_id: e.shift_id || "", reporting_manager_id: e.reporting_manager_id || "" }); }}><Icon name="edit" size={16} />Edit details</button>
+                        <button onClick={() => { setRowMenu(null); setPushing(e); }}><Icon name="fingerprint" size={16} />Device actions</button>
+                        <Link href={`/attendance?enroll=${e.enroll_no}`}><Icon name="logs" size={16} />Punch history</Link>
+                        <button onClick={() => { setRowMenu(null); setProfileTab("documents"); setProfile(e.id); }}><Icon name="reports" size={16} />Documents</button>
+                        <button onClick={() => { setRowMenu(null); setProfileTab("bio"); setProfile(e.id); }}><Icon name="shield" size={16} />Bio details</button>
+                        <div className="sep" />
+                        <button onClick={() => { setRowMenu(null); setDeleting(e); }} style={{ color: "var(--red)" }}><Icon name="trash" size={16} />Delete</button>
+                      </div>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}
@@ -122,21 +211,465 @@ export default function EmployeesPage() {
         </table>
       </div>
 
+      {data && <Pager data={data} setPage={setPage} pageSize={pageSize} setPageSize={(n) => { setPageSize(n); setPage(1); }} />}
+
+      {profile && (
+        <Profile id={profile} tab={profileTab} setTab={setProfileTab} onClose={() => { setProfile(null); const p = new URLSearchParams(window.location.search); if (p.has("open")) { p.delete("open"); window.history.replaceState(null, "", `?${p}`); } }}
+          onEdit={(e) => setEditing({ ...e, shift_id: e.shift_id || "", reporting_manager_id: e.reporting_manager_id || "" })}
+          onDevices={(e) => setPushing(e)} onOpen={setProfile} />
+      )}
       {editing && (
-        <EmployeeForm emp={editing} shifts={shifts} departments={data?.departments || []} devices={devices}
-          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
+        <EmployeeForm emp={editing} shifts={shifts} options={data?.options || {}} devices={devices}
+          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); if (profile) { const p = profile; setProfile(null); setTimeout(() => setProfile(p)); } }} />
       )}
       {pushing && <DeviceActions emp={pushing} devices={devices} onClose={() => setPushing(null)} />}
-      {deleting && <DeleteEmployee emp={deleting} devices={devices} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); load(); }} />}
+      {deleting && <DeleteEmployee emp={deleting} devices={devices} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); setProfile(null); load(); }} />}
       {bulk && (
         <BulkAction action={bulk} emps={markedList} devices={devices} onClose={() => setBulk(null)}
-          onDone={(remaining) => { setBulk(null); setMarked(new Set(remaining)); setJobTick((t) => t + 1); load(); }} />
+          onDone={(remaining) => { setBulk(null); setMarked(new Map(markedList.filter((e) => remaining.includes(e.id)).map((e) => [e.id, e]))); setJobTick((t) => t + 1); load(); }} />
       )}
-      {importing && (
-        <ImportDialog devices={devices} onClose={() => setImporting(false)}
-          onImported={() => { setJobTick((t) => t + 1); load(); }} />
-      )}
+      {assigning && <AssignDialog emps={markedList} shifts={shifts} options={data?.options || {}} onClose={() => setAssigning(false)} onDone={() => { setAssigning(false); load(); }} />}
+      {importing && <ImportDialog devices={devices} onClose={() => setImporting(false)} onDone={() => { setImporting(false); setJobTick((t) => t + 1); load(); }} />}
     </>
+  );
+}
+
+function Th({ k, sort, onSort, children }) {
+  const on = sort.key === k;
+  return (
+    <th className="sortable" onClick={() => onSort(k)} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+      <span className="row" style={{ gap: 4, flexWrap: "nowrap" }}>{children}{on && <Icon name={sort.dir === "asc" ? "arrowUp" : "arrowDown"} size={12} />}</span>
+    </th>
+  );
+}
+
+function LastPunch({ t }) {
+  if (!t) return <span className="muted">Never</span>;
+  const d = new Date(t.replace(" ", "T"));
+  const days = Math.floor((Date.now() - d.getTime()) / 86400000);
+  const label = days <= 0 ? `Today ${t.slice(11, 16)}` : days === 1 ? `Yesterday ${t.slice(11, 16)}` : days < 30 ? `${days} days ago` : t.slice(0, 10);
+  return <span title={t} className={days > 7 ? "muted" : ""}>{days <= 0 && <span className="dot online" />}{label}</span>;
+}
+
+function Pager({ data, setPage, pageSize, setPageSize }) {
+  const { page, pages, total } = data;
+  const from = total ? (page - 1) * pageSize + 1 : 0;
+  const to = Math.min(total, page * pageSize);
+  const nums = [];
+  for (let i = Math.max(1, page - 2); i <= Math.min(pages, page + 2); i++) nums.push(i);
+  return (
+    <div className="pager-bar">
+      <span className="muted">Showing <b className="tnum" style={{ color: "var(--text)" }}>{from}–{to}</b> of <b className="tnum" style={{ color: "var(--text)" }}>{total}</b></span>
+      <div style={{ flex: 1 }} />
+      <label className="row muted" style={{ gap: 6 }}>Rows
+        <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>{[10, 25, 50, 100].map((n) => <option key={n}>{n}</option>)}</select>
+      </label>
+      <div className="pages">
+        <button disabled={page <= 1} onClick={() => setPage(1)} aria-label="First page"><Icon name="chevronsLeft" size={15} /></button>
+        <button disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="Previous page"><Icon name="chevronLeft" size={15} /></button>
+        {nums[0] > 1 && <span className="muted">…</span>}
+        {nums.map((n) => <button key={n} className={n === page ? "on" : ""} onClick={() => setPage(n)}>{n}</button>)}
+        {nums[nums.length - 1] < pages && <span className="muted">…</span>}
+        <button disabled={page >= pages} onClick={() => setPage(page + 1)} aria-label="Next page"><Icon name="chevronRight" size={15} /></button>
+        <button disabled={page >= pages} onClick={() => setPage(pages)} aria-label="Last page"><Icon name="chevronsRight" size={15} /></button>
+      </div>
+    </div>
+  );
+}
+
+// Side panel with the employee's details, this month and recent punches.
+function Profile({ id, tab, setTab, onClose, onEdit, onDevices, onOpen }) {
+  const [d, setD] = useState(null);
+  const [docCount, setDocCount] = useState(null);
+  useEffect(() => {
+    setD(null);
+    setDocCount(null);
+    apiFetch(`/api/employees/${id}`).then((r) => setD(r.ok ? r : { error: r.error }));
+  }, [id]);
+  useEffect(() => {
+    const k = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  const e = d?.employee;
+  const s = d?.summary;
+  return (
+    <>
+      <div className="drawer-back" onClick={onClose} />
+      <aside className="drawer" role="dialog" aria-label="Employee profile">
+        <div className="drawer-head">
+          <div className="row between" style={{ alignItems: "flex-start" }}>
+            {e ? (
+              <div className="person" style={{ gap: 14 }}>
+                <span className="avatar lg" style={{ background: avatarColor(e.name) }}>{initials(e.name)}</span>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 18 }}>{e.name}</h2>
+                  <span className="muted">{e.designation || "No designation"} · <span className="mono">#{e.enroll_no}</span></span>
+                  <div style={{ marginTop: 6 }}><span className={`badge ${e.active ? "green" : ""}`}>{e.active ? "Working" : "Inactive"}</span>{e.category && <span className="badge" style={{ marginLeft: 6 }}>{e.category}</span>}</div>
+                </div>
+              </div>
+            ) : <div className="skeleton" style={{ height: 56, width: 260 }} />}
+            <button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
+          </div>
+          {e && (
+            <div className="row" style={{ marginTop: 16 }}>
+              <button className="btn sm" onClick={() => onEdit(e)}><Icon name="edit" size={14} />Edit</button>
+              <button className="btn sm" onClick={() => onDevices(e)}><Icon name="fingerprint" size={14} />Device actions</button>
+              <Link className="btn sm" href={`/attendance?enroll=${e.enroll_no}`}><Icon name="logs" size={14} />All punches</Link>
+            </div>
+          )}
+          {e && (
+            <div className="tabs drawer-tabs" role="tablist">
+              {[["overview", "Overview"], ["documents", `Documents${docCount !== null ? ` (${docCount})` : ""}`], ["bio", "Bio details"]].map(([k, l]) => (
+                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{l}</button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="drawer-body">
+          {d?.error && <p className="err">{d.error}</p>}
+          {e && tab === "documents" && <DocumentsPanel employeeId={e.id} onCount={setDocCount} />}
+          {e && tab === "bio" && <BiometricsPanel employeeId={e.id} />}
+          {e && tab === "overview" && (
+            <>
+              {s && (
+                <>
+                  <div className="form-section">This month</div>
+                  <div className="mini-stats">
+                    <div><b>{s.present + s.missing_out}</b><span>Present</span></div>
+                    <div><b>{s.absent}</b><span>Absent</span></div>
+                    <div><b>{s.late_days}</b><span>Late</span></div>
+                    <div><b>{s.total_hours || "0:00"}</b><span>Hours</span></div>
+                  </div>
+                  <div className="month-strip">
+                    {s.days.map((x) => <span key={x.date} className={`ms ms-${x.code}`} title={`${x.date}: ${x.code}`}>{Number(x.date.slice(8))}</span>)}
+                  </div>
+                  <div className="legend small" style={{ marginTop: 8 }}>
+                    <span><i style={{ background: "var(--green)" }} />Present</span><span><i style={{ background: "var(--red)" }} />Absent</span>
+                    <span><i style={{ background: "var(--amber)" }} />Half / missed out</span><span><i style={{ background: "var(--violet)" }} />Leave</span><span><i style={{ background: "var(--border-strong)" }} />Off / holiday</span>
+                  </div>
+                </>
+              )}
+              <div className="form-section">Organisation</div>
+              <dl className="kv">
+                <dt>Branch</dt><dd>{e.branch || "—"}</dd>
+                <dt>Department</dt><dd>{e.department || "—"}</dd>
+                <dt>Location</dt><dd>{e.location || "—"}</dd>
+                <dt>Shift</dt><dd>{e.shift_name ? `${e.shift_name} (${e.start_time}–${e.end_time})` : "—"}</dd>
+                <dt>Reports to</dt><dd>{e.manager_name ? <button className="btn link" style={{ padding: 0 }} onClick={() => onOpen(e.reporting_manager_id)}>{e.manager_name} ({e.manager_code})</button> : "—"}</dd>
+                <dt>Joined</dt><dd>{e.join_date || "—"}</dd>
+              </dl>
+              <div className="form-section">Contact &amp; device</div>
+              <dl className="kv">
+                <dt>Phone</dt><dd>{e.phone || "—"}</dd>
+                <dt>Email</dt><dd>{e.email || "—"}</dd>
+                <dt>Gender</dt><dd>{e.gender || "—"}</dd>
+                <dt>Card no.</dt><dd className="mono">{e.card_no || "—"}</dd>
+              </dl>
+              {d.reportees.length > 0 && (
+                <>
+                  <div className="form-section">Team ({d.reportees.length})</div>
+                  <div className="chips">
+                    {d.reportees.map((r) => <button key={r.id} className="chip" onClick={() => onOpen(r.id)}>{r.name}</button>)}
+                  </div>
+                </>
+              )}
+              <div className="form-section">Recent punches</div>
+              {d.recent.length === 0 && <p className="muted">No punches yet.</p>}
+              {d.recent.map((r) => (
+                <div key={r.id} className="list-row">
+                  <span className="mono" style={{ width: 128 }}>{r.punch_time.slice(0, 16)}</span>
+                  <span className="grow">{r.verify || (r.source === "manual" ? "Manual entry" : "—")}</span>
+                  <span className="muted small">{r.device_name || ""}</span>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      </aside>
+    </>
+  );
+}
+
+// Bulk-assign organisation fields / reporting manager (SmartOffice "Assign")
+function AssignDialog({ emps, shifts, options, onClose, onDone }) {
+  const toast = useToast();
+  const [on, setOn] = useState({});
+  const [v, setV] = useState({ branch: "", department: "", category: "", location: "", shift_id: shifts[0]?.id || "", reporting_manager_id: "" });
+  const [managers, setManagers] = useState([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { apiFetch("/api/employees?status=working&sort=name").then((r) => r.ok && setManagers(r.employees)); }, []);
+  const fields = [
+    ...DIMS.map(([k, label]) => [k, label]),
+    ["shift_id", "Shift"],
+    ["reporting_manager_id", "Reporting manager"],
+  ];
+  const run = async () => {
+    const chosen = Object.fromEntries(fields.filter(([k]) => on[k]).map(([k]) => [k, v[k]]));
+    if (!Object.keys(chosen).length) return toast("Tick at least one field to assign", "error");
+    setBusy(true);
+    const r = await apiFetch("/api/employees/bulk", { method: "POST", data: { action: "assign", ids: emps.map((e) => e.id), fields: chosen } });
+    setBusy(false);
+    if (!r.ok) return toast(r.error, "error");
+    toast(`Updated ${r.done} employee(s)`, "success");
+    onDone();
+  };
+  return (
+    <Modal title={`Assign to ${emps.length} employee(s)`} onClose={onClose}
+      footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={run}>{busy ? "Saving…" : "Apply"}</button></>}>
+      <p className="muted" style={{ marginTop: 0 }}>Tick the fields to change. Unticked fields are left as they are. Leave a ticked field empty to clear it.</p>
+      <div className="grid" style={{ gap: 12 }}>
+        {fields.map(([k, label]) => (
+          <div key={k} className="assign-row">
+            <label className="check"><input type="checkbox" checked={!!on[k]} onChange={(e) => setOn({ ...on, [k]: e.target.checked })} />{label}</label>
+            {k === "shift_id" ? (
+              <select value={v[k]} disabled={!on[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })}>
+                {shifts.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.start_time}–{s.end_time})</option>)}
+              </select>
+            ) : k === "reporting_manager_id" ? (
+              <select value={v[k]} disabled={!on[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })}>
+                <option value="">— No manager —</option>
+                {managers.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.enroll_no})</option>)}
+              </select>
+            ) : (
+              <>
+                <input list={`assign-${k}`} value={v[k]} disabled={!on[k]} placeholder={`Type or pick a ${label.toLowerCase()}`} onChange={(e) => setV({ ...v, [k]: e.target.value })} />
+                <datalist id={`assign-${k}`}>{(options[k] || []).map((o) => <option key={o} value={o} />)}</datalist>
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [], cell = "", q = false;
+  text = text.replace(/^﻿/, "");
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') q = false;
+      else cell += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); cell = "";
+      if (row.some((c) => c.trim() !== "")) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  row.push(cell);
+  if (row.some((c) => c.trim() !== "")) rows.push(row);
+  return rows;
+}
+
+function ImportDialog({ devices, onClose, onDone }) {
+  const toast = useToast();
+  const sdkDevices = devices.filter((d) => d.ip && d.enabled);
+  const [file, setFile] = useState(null);
+  const [parsed, setParsed] = useState(null);
+  const [mode, setMode] = useState("upsert");
+  const [toDevices, setToDevices] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const read = async (fl) => {
+    setFile(fl);
+    setResult(null);
+    // Excel files are read on the server (no preview); CSV is previewed here first
+    if (/\.xlsx$/i.test(fl.name)) return setParsed({ xlsx: true });
+    if (!/\.csv$/i.test(fl.name)) return setParsed({ error: "Choose an Excel (.xlsx) or CSV file. Old .xls files: open in Excel and Save As .xlsx." });
+    const rows = parseCsv(await fl.text());
+    if (rows.length < 2) return setParsed({ error: "The file needs a header row and at least one employee." });
+    const header = rows[0].map((h) => CSV_MAP[h.trim().toLowerCase()] || null);
+    if (!header.includes("enroll_no") || !header.includes("name")) return setParsed({ error: "Columns “Enroll No” (or “Code”) and “Name” are required." });
+    const data = rows.slice(1).map((r) => Object.fromEntries(header.map((k, i) => [k, r[i]?.trim()]).filter(([k]) => k)));
+    setParsed({ data, columns: rows[0].filter((_, i) => header[i]), ignored: rows[0].filter((_, i) => !header[i]) });
+  };
+  const run = async () => {
+    setBusy(true);
+    const deviceIds = toDevices ? sdkDevices.map((d) => d.id) : [];
+    let r;
+    if (parsed.xlsx) {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("mode", mode);
+      fd.append("deviceIds", JSON.stringify(deviceIds));
+      try {
+        r = await (await fetch("/api/employees/import", { method: "POST", body: fd })).json();
+      } catch (e) {
+        r = { ok: false, error: e.message };
+      }
+    } else {
+      r = await apiFetch("/api/employees/import", { method: "POST", data: { rows: parsed.data, mode, deviceIds } });
+    }
+    setBusy(false);
+    if (!r.ok) return toast(r.error, "error");
+    setResult(r);
+    toast(`Imported: ${r.inserted} added, ${r.updated} updated`, r.errors.length ? "error" : "success");
+  };
+  const template = "Enroll No,Name,Card No,Branch,Department,Category,Location,Designation,Gender,Phone,Email,Shift,Reporting Manager Code,Join Date,Status\r\n101,Sample Person,,Head Office,Accounts,Staff,Ahmedabad,Executive,Female,9800000000,,General,,2026-01-15,Working\r\n";
+  return (
+    <Modal title="Import employees" onClose={result ? onDone : onClose} wide
+      footer={result ? <button className="btn primary" onClick={onDone}>Done</button>
+        : <><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!(parsed?.data || parsed?.xlsx) || busy} onClick={run}>{busy ? "Importing…" : parsed?.xlsx ? "Import" : `Import ${parsed?.data?.length || ""} rows`}</button></>}>
+      <p style={{ marginTop: 0 }}>Upload an Excel (<b>.xlsx</b>) or <b>.csv</b> file with the same columns as <b>Export</b>
+        (Excel files may also use headings like “Employee Code”, “Emp Code”, “Dept”).
+        {" "}<a href={`data:text/csv;charset=utf-8,${encodeURIComponent(template)}`} download="employees-template.csv">Download template</a></p>
+      <label className="dropzone">
+        <input type="file" accept=".csv,text/csv,.xlsx" onChange={(e) => e.target.files[0] && read(e.target.files[0])} />
+        <Icon name="upload" size={22} />
+        <span>{file ? <b>{file.name}</b> : <>Choose an <b>.xlsx</b> or <b>.csv</b> file</>}</span>
+      </label>
+      {parsed?.error && <p className="err">{parsed.error}</p>}
+      {(parsed?.data || parsed?.xlsx) && !result && (
+        <>
+          {parsed.xlsx && (
+            <div className="seg" style={{ margin: "12px 0" }}>
+              <button className={mode === "upsert" ? "on" : ""} onClick={() => setMode("upsert")}>Add new &amp; update existing</button>
+              <button className={mode === "insert" ? "on" : ""} onClick={() => setMode("insert")}>Only add new</button>
+            </div>
+          )}
+          <label className="check" style={{ margin: "8px 0 12px" }}>
+            <input type="checkbox" checked={toDevices && sdkDevices.length > 0} disabled={!sdkDevices.length} onChange={(e) => setToDevices(e.target.checked)} />
+            Add them to the devices after import {sdkDevices.length ? <span className="muted small">({sdkDevices.map((d) => d.name).join(", ")})</span> : <span className="muted small">(no devices with an IP)</span>}
+          </label>
+        </>
+      )}
+      {parsed?.data && !result && (
+        <>
+          <p><b>{parsed.data.length}</b> rows · columns: {parsed.columns.join(", ")}{parsed.ignored.length > 0 && <span className="muted"> · ignored: {parsed.ignored.join(", ")}</span>}</p>
+          <div className="seg" style={{ marginBottom: 12 }}>
+            <button className={mode === "upsert" ? "on" : ""} onClick={() => setMode("upsert")}>Add new &amp; update existing</button>
+            <button className={mode === "insert" ? "on" : ""} onClick={() => setMode("insert")}>Only add new</button>
+          </div>
+          <div className="table-wrap" style={{ maxHeight: 220 }}>
+            <table>
+              <thead><tr>{["enroll_no", "name", "branch", "department", "category", "location"].map((k) => <th key={k}>{k.replace("_", " ")}</th>)}</tr></thead>
+              <tbody>{parsed.data.slice(0, 6).map((r, i) => <tr key={i}>{["enroll_no", "name", "branch", "department", "category", "location"].map((k) => <td key={k}>{r[k] || <span className="muted">—</span>}</td>)}</tr>)}</tbody>
+            </table>
+          </div>
+          {parsed.data.length > 6 && <p className="muted small">…and {parsed.data.length - 6} more</p>}
+        </>
+      )}
+      {result && (
+        <div>
+          <div className="row"><span className="badge green">{result.inserted} added</span><span className="badge blue">{result.updated} updated</span>{result.skipped > 0 && <span className="badge">{result.skipped} skipped</span>}{result.errors.length > 0 && <span className="badge red">{result.errors.length} errors</span>}</div>
+          {result.job && <p className="small">Adding them to {result.job.devices.map((d) => d.name).join(", ")} in the background — progress is shown above the employee list.</p>}
+          {result.errors.length > 0 && (
+            <div style={{ marginTop: 10, maxHeight: 200, overflow: "auto" }}>
+              {result.errors.map((er, i) => <div key={i} className="err">Line {er.line}: {er.error}</div>)}
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function EmployeeForm({ emp, shifts, options, devices, onClose, onSaved }) {
+  const toast = useToast();
+  const sdkDevices = devices.filter((d) => d.ip);
+  const [f, setF] = useState({ ...EMPTY, ...emp, card_no: emp.card_no || "", device_password: "" });
+  const [sel, setSel] = useState(emp.id ? [] : sdkDevices.map((d) => d.id));
+  const [saving, setSaving] = useState(false);
+  const [results, setResults] = useState(null);
+  const [managers, setManagers] = useState([]);
+  useEffect(() => { apiFetch("/api/employees?status=working&sort=name").then((r) => r.ok && setManagers(r.employees.filter((m) => m.id !== emp.id))); }, [emp.id]);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? (e.target.checked ? 1 : 0) : e.target.value });
+  const save = async () => {
+    setSaving(true);
+    setResults(null);
+    const r = await apiFetch(f.id ? `/api/employees/${f.id}` : "/api/employees", {
+      method: f.id ? "PUT" : "POST", data: { ...f, deviceIds: sel },
+    });
+    setSaving(false);
+    if (!r.ok) return toast(r.error, "error");
+    const failed = (r.devices || []).filter((d) => !d.ok);
+    if (failed.length) {
+      // keep the dialog open so the device errors can be read; the record itself is saved
+      toast(`Saved in software, but ${failed.length} device(s) failed`, "error");
+      setResults(r.devices);
+      if (!f.id) setF({ ...f, id: r.id });
+      return;
+    }
+    const n = (r.devices || []).length;
+    toast(`${f.id ? "Employee updated" : "Employee added"}${n ? ` and saved to ${n} device(s)` : ""}`, "success");
+    onSaved();
+  };
+  const dim = (k, label) => (
+    <Field label={label}>
+      <input list={`dl-${k}`} value={f[k] || ""} onChange={set(k)} />
+      <datalist id={`dl-${k}`}>{(options[k] || []).map((o) => <option key={o} value={o} />)}</datalist>
+    </Field>
+  );
+  return (
+    <Modal title={f.id ? `Edit ${emp.name}` : "Add employee"} onClose={results ? onSaved : onClose} wide
+      footer={<><button className="btn" onClick={results ? onSaved : onClose}>{results ? "Close" : "Cancel"}</button><button className="btn primary" disabled={saving} onClick={save}>{saving ? "Saving…" : results ? "Retry" : "Save"}</button></>}>
+      <div className="form-section">Identity</div>
+      <div className="form-grid">
+        <Field label="Employee code" hint="User ID on the device"><input value={f.enroll_no} onChange={set("enroll_no")} autoFocus={!f.id} inputMode="numeric" /></Field>
+        <Field label="Full name"><input value={f.name} onChange={set("name")} /></Field>
+        <Field label="Gender">
+          <select value={f.gender || ""} onChange={set("gender")}><option value="">—</option><option>Male</option><option>Female</option><option>Other</option></select>
+        </Field>
+        <Field label="Joining date"><input type="date" value={f.join_date || ""} onChange={set("join_date")} /></Field>
+      </div>
+      <div className="form-section">Organisation</div>
+      <div className="form-grid">
+        {dim("branch", "Branch")}
+        {dim("department", "Department")}
+        {dim("category", "Category")}
+        {dim("location", "Location")}
+        <Field label="Designation"><input value={f.designation || ""} onChange={set("designation")} /></Field>
+        <Field label="Shift">
+          <select value={f.shift_id || ""} onChange={set("shift_id")}>
+            <option value="">— none —</option>
+            {shifts.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.start_time}–{s.end_time})</option>)}
+          </select>
+        </Field>
+        <Field label="Reporting manager">
+          <select value={f.reporting_manager_id || ""} onChange={set("reporting_manager_id")}>
+            <option value="">— none —</option>
+            {managers.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.enroll_no})</option>)}
+          </select>
+        </Field>
+      </div>
+      <div className="form-section">Contact</div>
+      <div className="form-grid">
+        <Field label="Phone"><input value={f.phone || ""} onChange={set("phone")} /></Field>
+        <Field label="Email"><input type="email" value={f.email || ""} onChange={set("email")} /></Field>
+      </div>
+      <label className="check" style={{ marginTop: 16 }}><input type="checkbox" checked={!!f.active} onChange={set("active")} /> Working (included in attendance and reports)</label>
+
+      <div className="form-section">Biometric device</div>
+      <div className="form-grid">
+        <Field label="Card number" hint="Optional RFID card"><input value={f.card_no} onChange={set("card_no")} inputMode="numeric" /></Field>
+        <Field label="Device password (PIN)" hint="Optional, sent to the device only, not stored">
+          <input type="password" value={f.device_password} onChange={set("device_password")} inputMode="numeric" autoComplete="new-password" />
+        </Field>
+      </div>
+      <div className="field" style={{ margin: "14px 0 6px" }}>{f.id ? "Also update on devices" : "Save to devices"}</div>
+      {sdkDevices.length === 0 ? <p className="muted small" style={{ margin: 0 }}>No devices with an IP address.</p> : (
+        <div className="grid" style={{ gap: 6 }}>
+          {sdkDevices.map((d) => (
+            <label key={d.id} className="check">
+              <input type="checkbox" checked={sel.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...sel, d.id] : sel.filter((x) => x !== d.id))} />
+              <span className={`dot ${d.status}`} />{d.name} <span className="muted small">{d.ip}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      <p className="muted small" style={{ marginBottom: 0 }}>
+        On Biomax devices a new user needs a card number or PIN to be created (ZKTeco accepts name only). Fingerprint and face are enrolled on the terminal
+        under the same employee code.
+      </p>
+      {results && <DeviceResults results={results} />}
+    </Modal>
   );
 }
 
@@ -181,87 +714,6 @@ function UploadProgress({ tick }) {
         </details>
       )}
     </div>
-  );
-}
-
-function ImportDialog({ devices, onClose, onImported }) {
-  const toast = useToast();
-  const sdkDevices = devices.filter((d) => d.ip);
-  const [file, setFile] = useState(null);
-  const [upload, setUpload] = useState(true);
-  const [sel, setSel] = useState(sdkDevices.map((d) => d.id));
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState(null);
-  const run = async () => {
-    if (!file) return toast("Choose an Excel (.xlsx) or CSV file", "error");
-    setBusy(true);
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("upload", upload ? "1" : "0");
-    fd.append("deviceIds", JSON.stringify(sel));
-    let r;
-    try {
-      const res = await fetch("/api/employees/import", { method: "POST", body: fd });
-      r = await res.json();
-    } catch (e) {
-      r = { ok: false, error: e.message };
-    }
-    setBusy(false);
-    if (!r.ok) return toast(r.error, "error");
-    setResult(r);
-    onImported();
-  };
-  return (
-    <Modal title="Import employees from Excel" onClose={onClose}
-      footer={result
-        ? <button className="btn primary" onClick={onClose}>Done</button>
-        : <><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !file} onClick={run}>{busy ? "Importing…" : "Import"}</button></>}>
-      {!result ? (
-        <>
-          <p style={{ marginTop: 0 }}>
-            Upload an <b>.xlsx</b> or <b>.csv</b> file with a header row. Required columns: <b>Employee Code</b> (or Enroll No / Emp Code) and <b>Name</b>.
-            Optional: Department, Designation, Card No, PIN, Phone, Email, Join Date (YYYY-MM-DD), Shift.
-            Existing employees (same code) are updated. <a href="/api/employees/import">Download a template</a>
-          </p>
-          <input type="file" accept=".xlsx,.csv" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-          <label className="check" style={{ marginTop: 16 }}>
-            <input type="checkbox" checked={upload} onChange={(e) => setUpload(e.target.checked)} /> Add them to the devices after import
-          </label>
-          {upload && (
-            sdkDevices.length === 0 ? <p className="muted small">No devices with an IP address.</p> : (
-              <div className="grid" style={{ gap: 6, marginTop: 8, paddingLeft: 24 }}>
-                {sdkDevices.map((d) => (
-                  <label key={d.id} className="check">
-                    <input type="checkbox" checked={sel.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...sel, d.id] : sel.filter((x) => x !== d.id))} />
-                    <span className={`dot ${d.status}`} />{d.name} <span className="muted small">{d.ip}</span>
-                  </label>
-                ))}
-              </div>
-            )
-          )}
-          <p className="muted small" style={{ marginBottom: 0 }}>
-            Employees without a card or PIN are created on Biomax devices with a hidden random PIN, so they show on the terminal
-            and you can enroll their fingerprint or face there.
-          </p>
-        </>
-      ) : (
-        <>
-          <div className="row" style={{ marginBottom: 10 }}>
-            <span className="badge green">{result.created} added</span>
-            <span className="badge blue">{result.updated} updated</span>
-            {result.errors.length > 0 && <span className="badge amber">{result.errors.length} warning(s)</span>}
-          </div>
-          {result.job
-            ? <p>Adding them to {result.job.devices.length} device(s) in the background — progress is shown above the employee list.</p>
-            : <p className="muted">Not uploaded now. Auto-sync will add them to the devices on its next run (if enabled in Settings).</p>}
-          {result.errors.length > 0 && (
-            <div style={{ maxHeight: 200, overflow: "auto" }}>
-              {result.errors.map((e, i) => <div key={i} className="err">Row {e.line}: {e.error}</div>)}
-            </div>
-          )}
-        </>
-      )}
-    </Modal>
   );
 }
 
@@ -334,83 +786,6 @@ function BulkAction({ action, emps, devices, onClose, onDone }) {
           {action === "delete" && <p className="muted small">Failed employees were kept in the software and stay selected so you can retry.</p>}
         </div>
       )}
-    </Modal>
-  );
-}
-
-function EmployeeForm({ emp, shifts, departments, devices, onClose, onSaved }) {
-  const toast = useToast();
-  const sdkDevices = devices.filter((d) => d.ip);
-  const [f, setF] = useState({ ...emp, card_no: emp.card_no || "", device_password: "" });
-  const [sel, setSel] = useState(sdkDevices.map((d) => d.id));
-  const [saving, setSaving] = useState(false);
-  const [results, setResults] = useState(null);
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? (e.target.checked ? 1 : 0) : e.target.value });
-  const save = async () => {
-    setSaving(true);
-    setResults(null);
-    const r = await apiFetch(f.id ? `/api/employees/${f.id}` : "/api/employees", {
-      method: f.id ? "PUT" : "POST", data: { ...f, deviceIds: sel },
-    });
-    setSaving(false);
-    if (!r.ok) return toast(r.error, "error");
-    const failed = (r.devices || []).filter((d) => !d.ok);
-    if (failed.length) {
-      // keep the dialog open so the device errors can be read; the record itself is saved
-      toast(`Saved in software, but ${failed.length} device(s) failed`, "error");
-      setResults(r.devices);
-      if (!f.id) setF({ ...f, id: r.id });
-      return;
-    }
-    const n = (r.devices || []).length;
-    toast(`${f.id ? "Employee updated" : "Employee added"}${n ? ` and saved to ${n} device(s)` : ""}`, "success");
-    onSaved();
-  };
-  return (
-    <Modal title={f.id ? "Edit employee" : "Add employee"} onClose={results ? onSaved : onClose}
-      footer={<><button className="btn" onClick={results ? onSaved : onClose}>{results ? "Close" : "Cancel"}</button><button className="btn primary" disabled={saving} onClick={save}>{saving ? "Saving…" : results ? "Retry" : "Save"}</button></>}>
-      <div className="form-grid">
-        <Field label="Enroll number" hint="User ID on the device"><input value={f.enroll_no} onChange={set("enroll_no")} autoFocus /></Field>
-        <Field label="Full name"><input value={f.name} onChange={set("name")} /></Field>
-        <Field label="Card number" hint="Optional RFID card"><input value={f.card_no} onChange={set("card_no")} inputMode="numeric" /></Field>
-        <Field label="Device password (PIN)" hint="Optional, sent to the device only, not stored">
-          <input type="password" value={f.device_password} onChange={set("device_password")} inputMode="numeric" autoComplete="new-password" />
-        </Field>
-        <Field label="Department">
-          <input list="depts" value={f.department || ""} onChange={set("department")} />
-          <datalist id="depts">{departments.map((d) => <option key={d} value={d} />)}</datalist>
-        </Field>
-        <Field label="Designation"><input value={f.designation || ""} onChange={set("designation")} /></Field>
-        <Field label="Shift">
-          <select value={f.shift_id || ""} onChange={set("shift_id")}>
-            <option value="">— none —</option>
-            {shifts.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.start_time}–{s.end_time})</option>)}
-          </select>
-        </Field>
-        <Field label="Joining date"><input type="date" value={f.join_date || ""} onChange={set("join_date")} /></Field>
-        <Field label="Phone"><input value={f.phone || ""} onChange={set("phone")} /></Field>
-        <Field label="Email"><input type="email" value={f.email || ""} onChange={set("email")} /></Field>
-      </div>
-      <label className="check" style={{ marginTop: 16 }}><input type="checkbox" checked={!!f.active} onChange={set("active")} /> Active (included in reports)</label>
-
-      <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--border)" }}>
-        <div className="field" style={{ marginBottom: 6 }}>Save to devices</div>
-        {sdkDevices.length === 0 ? <p className="muted small" style={{ margin: 0 }}>No devices with an IP address.</p> : (
-          <div className="grid" style={{ gap: 6 }}>
-            {sdkDevices.map((d) => (
-              <label key={d.id} className="check">
-                <input type="checkbox" checked={sel.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...sel, d.id] : sel.filter((x) => x !== d.id))} />
-                <span className={`dot ${d.status}`} />{d.name} <span className="muted small">{d.ip}</span>
-              </label>
-            ))}
-          </div>
-        )}
-        <p className="muted small" style={{ marginBottom: 0 }}>
-          New users without a card or PIN are created with a hidden random PIN so they appear on the terminal. To use a fingerprint or face, enroll it on the terminal
-          under the same enroll number. Existing device users just get their name and card updated.
-        </p>
-        {results && <DeviceResults results={results} />}
-      </div>
     </Modal>
   );
 }

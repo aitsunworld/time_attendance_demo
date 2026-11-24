@@ -14,6 +14,27 @@ export const POST = api(async (req) => {
   const deviceIds = (Array.isArray(b.deviceIds) ? b.deviceIds : []).map(Number).filter(Boolean);
   const emps = db.prepare(`SELECT * FROM employees WHERE id IN (${ids.map(() => "?").join(",")})`).all(...ids);
 
+  // Assign organisation fields / reporting manager to many employees at once.
+  // {action: "assign", ids, fields: {branch?, department?, category?, location?, shift_id?, reporting_manager_id?}}
+  if (b.action === "assign") {
+    const ALLOWED = ["branch", "department", "category", "location", "shift_id", "reporting_manager_id"];
+    const f = b.fields || {};
+    const keys = ALLOWED.filter((k) => f[k] !== undefined);
+    if (!keys.length) throw badRequest("Nothing to assign");
+    const val = (k) => (k.endsWith("_id") ? Number(f[k]) || null : String(f[k] ?? "").trim() || null);
+    const stmt = db.prepare(`UPDATE employees SET ${keys.map((k) => `${k}=@${k}`).join(", ")} WHERE id=@id`);
+    const run = db.transaction(() => {
+      let n = 0;
+      for (const id of ids) {
+        const row = Object.fromEntries(keys.map((k) => [k, val(k)]));
+        if (row.reporting_manager_id === id) row.reporting_manager_id = null; // nobody reports to themselves
+        n += stmt.run({ ...row, id }).changes;
+      }
+      return n;
+    });
+    return { ok: true, done: run(), failed: [] };
+  }
+
   if (b.action === "activate" || b.action === "deactivate") {
     const r = db.prepare(`UPDATE employees SET active=? WHERE id IN (${ids.map(() => "?").join(",")})`)
       .run(b.action === "activate" ? 1 : 0, ...ids);

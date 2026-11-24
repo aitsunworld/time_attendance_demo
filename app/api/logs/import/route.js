@@ -217,7 +217,7 @@ export const GET = api(async (req) => {
     ["Name", "For new employees", "Used when the employee does not exist yet."],
     ["Department", "No", "Used when the employee does not exist yet."],
     ["Punch Time", "Yes", "Date and time, e.g. 2026-11-24 08:02 or 24-11-2026 8:02 AM. Or use separate 'Date' and 'Time' columns."],
-    ["Punch Type", "No", "In, Out, Break In, Break Out, OT In, OT Out. Leave empty to number punches automatically (1st In, 2nd Out…)."],
+    ["Punch Type", "No", "In, Out, Break In, Break Out, OT In, OT Out. Leave empty to set it automatically per day: first punch Check In, last Check Out, the ones between Break Out / Break In."],
     ["Device", "No", "Device name as in the app, if you want the punch linked to a device."],
     ["Note", "No", "Free text, e.g. a reason."],
   ].forEach((r, i) => { const row = help.addRow(r); if (i === 0) row.font = { bold: true }; });

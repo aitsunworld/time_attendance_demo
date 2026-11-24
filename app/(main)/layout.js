@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { currentAdmin } from "@/lib/api";
 import { getSettings } from "@/lib/db";
-import Sidebar from "@/components/Sidebar";
+import Shell from "@/components/Shell";
 import { ToastProvider } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -12,10 +12,7 @@ export default async function MainLayout({ children }) {
   const settings = getSettings();
   return (
     <ToastProvider>
-      <div className="shell">
-        <Sidebar username={admin.username} company={settings.company_name} />
-        <main className="main">{children}</main>
-      </div>
+      <Shell username={admin.username} company={settings.company_name} lastLogin={admin.prev_login}>{children}</Shell>
     </ToastProvider>
   );
 }

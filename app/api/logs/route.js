@@ -12,6 +12,8 @@ export const GET = api(async (req) => {
   const cte = seqCte(p.get("from"), p.get("to"));
   if (p.get("deviceId")) { where.push("l.device_id = ?"); args.push(Number(p.get("deviceId"))); }
   if (p.get("enroll")) { where.push("l.enroll_no = ?"); args.push(p.get("enroll")); }
+  if (["pull", "push", "manual", "import"].includes(p.get("source"))) { where.push("l.source = ?"); args.push(p.get("source")); }
+  if (p.get("unknown") === "1") where.push("e.id IS NULL");
   if (p.get("q")) { where.push("(e.name LIKE ? OR l.enroll_no LIKE ?)"); args.push(`%${p.get("q")}%`, `%${p.get("q")}%`); }
   const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const base = `FROM lseq l LEFT JOIN employees e ON e.enroll_no = l.enroll_no LEFT JOIN devices d ON d.id = l.device_id ${w}`;
@@ -30,7 +32,11 @@ export const GET = api(async (req) => {
       { key: "device_name", label: "Device" }, { key: "source", label: "Source" }, { key: "note", label: "Note" },
     ], rows);
   }
-  return { ok: true, total, page, limit, rows };
+  // summary over the whole filtered set (not just this page)
+  const sum = db.prepare(`${cte.sql} SELECT COUNT(DISTINCT l.enroll_no) employees,
+      SUM(e.id IS NULL) unknown, SUM(l.source='manual') manual, SUM(l.source='push') push, SUM(l.source='pull') pull,
+      MAX(l.punch_time) latest ${base}`).get(...cte.args, ...args);
+  return { ok: true, total, page, limit, rows, summary: { total, ...sum } };
 });
 
 // Manual punch entry

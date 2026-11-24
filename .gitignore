@@ -7,3 +7,4 @@ punches.jsonl
 .claude/
 *.log
 .env*
+!.env.example
