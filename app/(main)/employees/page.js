@@ -34,6 +34,7 @@ export default function EmployeesPage() {
   const [importing, setImporting] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [rowMenu, setRowMenu] = useState(null);
+  const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
 
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
@@ -189,11 +190,19 @@ export default function EmployeesPage() {
                 <td>{e.manager_name ? <span>{e.manager_name} <span className="muted small">{e.manager_code}</span></span> : <span className="muted">—</span>}</td>
                 <td><LastPunch t={e.last_punch} /></td>
                 <td onClick={(ev) => ev.stopPropagation()} style={{ position: "relative" }}>
-                  <button className="icon-btn" style={{ width: 30, height: 30, border: 0, background: "none" }} onClick={() => setRowMenu(rowMenu === e.id ? null : e.id)} aria-label="Actions"><Icon name="more" /></button>
+                  <button className="icon-btn" style={{ width: 30, height: 30, border: 0, background: "none" }} onClick={(ev) => {
+                    if (rowMenu === e.id) return setRowMenu(null);
+                    // the table scrolls and would clip an absolute menu, so place it against the window
+                    const r = ev.currentTarget.getBoundingClientRect();
+                    const H = 290, W = 220;
+                    const top = r.bottom + 6 + H > window.innerHeight ? Math.max(8, r.top - 6 - H) : r.bottom + 6;
+                    setMenuPos({ top, left: Math.max(8, Math.min(r.right - W, window.innerWidth - W - 8)) });
+                    setRowMenu(e.id);
+                  }} aria-label="Actions"><Icon name="more" /></button>
                   {rowMenu === e.id && (
                     <>
-                      <div style={{ position: "fixed", inset: 0, zIndex: 30 }} onClick={() => setRowMenu(null)} />
-                      <div className="menu">
+                      <div style={{ position: "fixed", inset: 0, zIndex: 30 }} onClick={() => setRowMenu(null)} onWheel={() => setRowMenu(null)} />
+                      <div className="menu" style={{ position: "fixed", top: menuPos.top, left: menuPos.left, right: "auto" }}>
                         <button onClick={() => { setRowMenu(null); setEditing({ ...e, shift_id: e.shift_id || "", reporting_manager_id: e.reporting_manager_id || "" }); }}><Icon name="edit" size={16} />Edit details</button>
                         <button onClick={() => { setRowMenu(null); setPushing(e); }}><Icon name="fingerprint" size={16} />Device actions</button>
                         <Link href={`/attendance?enroll=${e.enroll_no}`}><Icon name="logs" size={16} />Punch history</Link>
