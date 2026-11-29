@@ -5,6 +5,7 @@ import { apiFetch, Modal, Field, useToast, setQuery, initials, StatusBadge } fro
 import { avatarColor } from "@/components/Topbar";
 import Icon from "@/components/icons";
 import { DocumentsPanel, BiometricsPanel } from "@/components/EmployeeExtras";
+import { CredentialsPanel, LifecycleControl } from "@/components/CredentialsPanel";
 import { ProgressBar, ProgressBarHeader, ProgressBarLabel, ProgressBarValue, ProgressBarTrack } from "@/components/ui/progress-bar";
 
 const EMPTY = { enroll_no: "", name: "", department: "", designation: "", phone: "", email: "", shift_id: "", join_date: "", active: 1,
@@ -334,7 +335,7 @@ function Profile({ id, tab, setTab, onClose, onEdit, onDevices, onOpen }) {
           )}
           {e && (
             <div className="tabs drawer-tabs" role="tablist">
-              {[["overview", "Overview"], ["documents", `Documents${docCount !== null ? ` (${docCount})` : ""}`], ["bio", "Bio details"]].map(([k, l]) => (
+              {[["overview", "Overview"], ["credentials", "Credentials"], ["documents", `Documents${docCount !== null ? ` (${docCount})` : ""}`], ["bio", "Bio details"]].map(([k, l]) => (
                 <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{l}</button>
               ))}
             </div>
@@ -342,6 +343,12 @@ function Profile({ id, tab, setTab, onClose, onEdit, onDevices, onOpen }) {
         </div>
         <div className="drawer-body">
           {d?.error && <p className="err">{d.error}</p>}
+          {e && tab === "credentials" && <>
+            <div className="form-section" style={{ marginTop: 0 }}>Status</div>
+            <LifecycleControl employee={e} onChanged={() => apiFetch(`/api/employees/${id}`).then((r) => r.ok && setD(r))} />
+            <div className="form-section">Credentials</div>
+            <CredentialsPanel employeeId={e.id} />
+          </>}
           {e && tab === "documents" && <DocumentsPanel employeeId={e.id} onCount={setDocCount} />}
           {e && tab === "bio" && <BiometricsPanel employeeId={e.id} />}
           {e && tab === "overview" && (

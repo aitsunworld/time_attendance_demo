@@ -9,7 +9,9 @@
     "prebuild": "node scripts/prebuild-check.js",
     "build": "next build",
     "start": "set NODE_ENV=production&& node app-server.js",
-    "seed:demo": "node scripts/seed-demo.js"
+    "seed:demo": "node scripts/seed-demo.js",
+    "migrate": "node lib/migrate.js",
+    "test": "node --test \"tests/*.test.js\""
   },
   "dependencies": {
     "better-sqlite3": "^12.4.1",

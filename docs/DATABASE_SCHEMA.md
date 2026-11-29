@@ -151,3 +151,32 @@ ALTER TABLE admins ADD COLUMN prev_login TEXT;
   - `shift_roster` overrides the default shift for a day.
   - `shifts.break_minutes` is deducted from worked time.
 - **Full DDL** as SQLite reports it: [`schema.sql`](schema.sql). It was generated from a fresh database with every feature initialised.
+
+---
+
+## Layer 1: core identity & data architecture (migrations 001–003)
+
+Versioned migrations are in `migrations/` and applied by `lib/migrate.js`. Pending migrations run automatically on startup, or manually with `npm run migrate`. Each applied version is recorded in `schema_migrations`.
+
+| Area | Tables / views |
+|---|---|
+| Organisation (Core 2.2) | `tenants`, `companies`, `branches`, `departments` (nested via `parent_dept_id`), `teams`, `job_positions` |
+| Physical topology (Core 2.3) | `physical_sites` → `physical_buildings` → `physical_floors` → `physical_zones` → `physical_doors`; `devices.door_id` |
+| Personnel (Core 2.4) | `employees` extended in place (`tenant_id`, `company_id`, `branch_id`, `department_id`, `team_id`, `position_id`, `person_type`, `lifecycle_status`, `custom_attributes`); view **`personnel`** |
+| User accounts (Core 2.5) | `admins` extended in place (`tenant_id`, `personnel_id`, `role_id`, `status`, `email`, `created_at`); `roles` (SUPER_ADMIN, HR_ADMIN, LINE_MANAGER, EMPLOYEE); view **`user_accounts`** |
+| Credentials (Core 2.6) | `credentials`: type, card/badge number, device slot, format, enrolling device, status, expiry. No biometric templates are stored. PINs are stored as a one-way hash. |
+| Audit (Core 2.15) | `audit_logs`: append-only; triggers reject UPDATE/DELETE. Secret fields are redacted. |
+
+Every new table has `tenant_id` and `company_id` (default 1).
+
+**Kept in sync automatically by triggers**, so no existing write path needed to change:
+- The `employees.department` / `branch` text fields ↔ `department_id` / `branch_id`. Missing departments and branches are created.
+- `employees.card_no` ↔ one ACTIVE `RFID_CARD` credential; a new card revokes the previous one.
+- `employees.active` ↔ `lifecycle_status` (ACTIVE / SUSPENDED / TERMINATED).
+
+**Lifecycle effects:**
+- **SUSPENDED:** the user is disabled on every terminal.
+- **TERMINATED:** disabled on every terminal, credentials revoked, and the device ID blocked.
+- **Reactivated:** the ID is unblocked and the user re-enabled.
+
+Templates are never erased by a lifecycle change.

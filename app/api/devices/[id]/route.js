@@ -2,6 +2,7 @@ import { api, body, badRequest } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { getDevice, testConnection, syncLogs, syncUsers, deviceCommand, deviceMeta, saveDeviceMeta, publicDevice } from "@/lib/devices";
 import { deviceFields } from "@/lib/validate";
+import { resolveDevice } from "@/lib/topology";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +10,7 @@ export const GET = api(async (req, { id }) => {
   const device = getDevice(Number(id));
   if (!device) throw badRequest("Device not found");
   const history = getDb().prepare("SELECT * FROM sync_history WHERE device_id=? ORDER BY id DESC LIMIT 30").all(device.id);
-  return { ok: true, device: publicDevice(device), history };
+  return { ok: true, device: publicDevice(device), history, topology: resolveDevice(device.id) };
 });
 
 export const PUT = api(async (req, { id }) => {

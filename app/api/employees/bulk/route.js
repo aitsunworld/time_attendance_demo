@@ -1,6 +1,7 @@
 import { api, currentAdmin, body, badRequest } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { suppress } from "@/lib/deviceUsers";
+import { audit } from "@/lib/audit";
 import { deviceCommand, startUploadJob } from "@/lib/devices";
 
 export const dynamic = "force-dynamic";
@@ -73,6 +74,8 @@ export const POST = api(async (req) => {
     if (b.action === "delete" && !failed.length) {
       // block the deleted IDs from being re-created by devices unless explicitly turned off
       if (b.suppress !== false) suppress(e, admin?.username);
+      audit({ actor: admin, req, action: "EMPLOYEE_DELETED", entity: "employees", id: e.id, companyId: e.company_id,
+        changes: { enroll_no: e.enroll_no, name: e.name, id_blocked: b.suppress !== false, bulk: true } });
       db.prepare("DELETE FROM employees WHERE id=?").run(e.id);
     }
     return { id: e.id, enroll_no: e.enroll_no, name: e.name, ok: !failed.length, errors: failed.map((f) => `${f.device}: ${f.error}`) };

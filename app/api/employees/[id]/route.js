@@ -5,6 +5,12 @@ import { deviceCommand, uploadEmployee, copyEnrollment } from "@/lib/devices";
 import { employeeFields, devicePin } from "@/lib/validate";
 import { decodeVerify } from "@/lib/punch";
 import { monthlySummary } from "@/lib/reports";
+import { audit, diff } from "@/lib/audit";
+import credentials from "@/lib/credentials";
+import { setLifecycle } from "@/lib/lifecycle";
+import { can } from "@/lib/permissions";
+
+const EMP_FIELDS = ["enroll_no","name","card_no","department","designation","phone","email","shift_id","join_date","active","branch","category","location","gender","reporting_manager_id"];
 
 export const dynamic = "force-dynamic";
 
@@ -37,10 +43,15 @@ export const PUT = api(async (req, { id }) => {
   const b = await body(req);
   const f = employeeFields(b);
   const pin = devicePin(b);
+  const before = getEmp(id);
   getDb().prepare(`UPDATE employees SET enroll_no=@enroll_no, name=@name, card_no=@card_no, department=@department,
     designation=@designation, phone=@phone, email=@email, shift_id=@shift_id, join_date=@join_date, active=@active,
     branch=@branch, category=@category, location=@location, gender=@gender, reporting_manager_id=@reporting_manager_id
     WHERE id=@id`).run({ ...f, id: Number(id), reporting_manager_id: f.reporting_manager_id === Number(id) ? null : f.reporting_manager_id });
+  const actor = await currentAdmin();
+  const changes = diff(before, getEmp(id), EMP_FIELDS);
+  if (Object.keys(changes).length) audit({ actor, req, action: "EMPLOYEE_UPDATED", entity: "employees", id, companyId: before.company_id, changes });
+  if (pin) credentials.add(id, { credential_type: "PIN", pin }, { actor, req });
   const ids = deviceIdsOf(b);
   const devices = ids.length ? await uploadEmployee(ids, f, pin) : [];
   return { ok: true, devices };
@@ -63,7 +74,10 @@ export const DELETE = api(async (req, { id }) => {
   // Keep the employee record if a device could not be cleaned, so the delete can be retried.
   if (failed.length) return { ok: false, error: `Could not delete from ${failed.map((f) => f.device).join(", ")}. Employee kept so you can retry.`, devices };
   const block = new URL(req.url).searchParams.get("suppress") !== "0";
-  if (block) suppress(e, (await currentAdmin())?.username);
+  const actor = await currentAdmin();
+  if (block) suppress(e, actor?.username);
+  audit({ actor, req, action: "EMPLOYEE_DELETED", entity: "employees", id: e.id, companyId: e.company_id,
+    changes: { enroll_no: e.enroll_no, name: e.name, id_blocked: block, devices_cleaned: ids.length } });
   getDb().prepare("DELETE FROM employees WHERE id=?").run(e.id);
   return { ok: true, devices, suppressed: block };
 });
@@ -72,6 +86,12 @@ export const DELETE = api(async (req, { id }) => {
 export const POST = api(async (req, { id }) => {
   const b = await body(req);
   const e = getEmp(id);
+  // lifecycle: {action: "lifecycle", status: ACTIVE|SUSPENDED|TERMINATED, reason?}
+  if (b.action === "lifecycle") {
+    const actor = await currentAdmin();
+    if (!can(actor, "employees:write")) throw Object.assign(new Error(`Your role (${actor.role}) can't change employee status`), { status: 403 });
+    return setLifecycle(e.id, b.status, { actor, req, reason: String(b.reason || "").slice(0, 200) || undefined });
+  }
   const ids = deviceIdsOf(b);
   if (!ids.length) throw badRequest("Select at least one device");
   let results;

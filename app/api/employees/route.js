@@ -1,7 +1,9 @@
-import { api, body, csvResponse } from "@/lib/api";
+import { api, currentAdmin, body, csvResponse } from "@/lib/api";
 import { getDb } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { suppressedInfo, unsuppress } from "@/lib/deviceUsers";
+import { audit } from "@/lib/audit";
+import credentials from "@/lib/credentials";
 import { employeeFields, devicePin } from "@/lib/validate";
 import { uploadEmployee } from "@/lib/devices";
 import { employeeWhere, dimensionOptions } from "@/lib/employeeFilter";
@@ -81,6 +83,11 @@ export const POST = api(async (req) => {
       branch,category,location,gender,reporting_manager_id)
     VALUES (@enroll_no,@name,@card_no,@department,@designation,@phone,@email,@shift_id,@join_date,@active,
       @branch,@category,@location,@gender,@reporting_manager_id)`).run(f);
+  const actor = await currentAdmin();
+  audit({ actor, req, action: blocked ? "EMPLOYEE_REENROLLED" : "EMPLOYEE_CREATED", entity: "employees", id: r.lastInsertRowid,
+    changes: { enroll_no: f.enroll_no, name: f.name, department: f.department, branch: f.branch, card: f.card_no ? "set" : undefined } });
+  // credentials: the card number becomes an RFID_CARD credential automatically (DB trigger); a PIN is stored hashed
+  if (pin) credentials.add(r.lastInsertRowid, { credential_type: "PIN", pin }, { actor, req });
   const ids = (Array.isArray(b.deviceIds) ? b.deviceIds : []).map(Number).filter(Boolean);
   const devices = ids.length ? await uploadEmployee(ids, f, pin) : [];
   return { ok: true, id: r.lastInsertRowid, devices };

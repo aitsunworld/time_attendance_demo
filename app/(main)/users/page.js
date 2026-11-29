@@ -25,23 +25,26 @@ export default function UsersPage() {
       <div className="page-head">
         <div>
           <h1>Users</h1>
-          <p>People who can sign in to this software. (Employees on the devices are managed under Employees.)</p>
+          <p>Software logins (separate from personnel on the devices). Each login has a role; it can optionally be linked to an employee for self-service.</p>
         </div>
-        <button className="btn primary" onClick={() => setEditing({ username: "", full_name: "", password: "" })}>+ Add user</button>
+        <button className="btn primary" disabled={data && !data.canManage} onClick={() => setEditing({ username: "", full_name: "", password: "", role_id: 1, status: "ACTIVE", personnel_id: "" })}>+ Add user</button>
       </div>
 
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Username</th><th>Full name</th><th>Signed in</th><th></th></tr></thead>
+          <thead><tr><th>Username</th><th>Full name</th><th>Role</th><th>Status</th><th>Linked employee</th><th>Signed in</th><th></th></tr></thead>
           <tbody>
-            {!data && <tr><td colSpan={4} className="empty">Loading…</td></tr>}
+            {!data && <tr><td colSpan={7} className="empty">Loading…</td></tr>}
             {data?.users.map((u) => (
               <tr key={u.id}>
                 <td><b>{u.username}</b> {u.id === data.me.id && <span className="badge blue">you</span>}</td>
                 <td>{u.full_name || <span className="muted">-</span>}</td>
+                <td><span className={`badge ${u.role === "SUPER_ADMIN" ? "violet" : "blue"}`}>{(u.role || "SUPER_ADMIN").replace(/_/g, " ").toLowerCase()}</span></td>
+                <td><span className={`badge ${u.status === "ACTIVE" ? "green" : u.status === "LOCKED" ? "red" : ""}`}>{(u.status || "ACTIVE").toLowerCase()}</span></td>
+                <td>{u.personnel_name ? <span>{u.personnel_name} <span className="muted small">#{u.personnel_code}</span></span> : <span className="muted">—</span>}</td>
                 <td>{u.active_sessions ? <span className="badge green">{u.active_sessions} session(s)</span> : <span className="muted">no</span>}</td>
                 <td className="num">
-                  <button className="btn sm" onClick={() => setEditing({ ...u, full_name: u.full_name || "", password: "" })}>Edit</button>{" "}
+                  <button className="btn sm" onClick={() => setEditing({ ...u, full_name: u.full_name || "", password: "", personnel_id: u.personnel_id || "" })}>Edit</button>{" "}
                   <button className="btn sm danger" disabled={u.id === data.me.id} onClick={() => remove(u)}>Delete</button>
                 </td>
               </tr>
@@ -50,14 +53,16 @@ export default function UsersPage() {
         </table>
       </div>
 
-      {editing && <UserForm user={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+      {editing && <UserForm user={editing} roles={data?.roles || []} isSelf={editing.id === data?.me?.id} canManage={!!data?.canManage} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </>
   );
 }
 
-function UserForm({ user, onClose, onSaved }) {
+function UserForm({ user, roles, isSelf, canManage, onClose, onSaved }) {
   const toast = useToast();
   const [f, setF] = useState(user);
+  const [people, setPeople] = useState([]);
+  useEffect(() => { apiFetch("/api/employees?status=all&sort=name").then((r) => r.ok && setPeople(r.employees)); }, []);
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const save = async () => {
@@ -76,6 +81,20 @@ function UserForm({ user, onClose, onSaved }) {
         <Field label="Full name"><input value={f.full_name} onChange={set("full_name")} /></Field>
         <Field label={f.id ? "New password" : "Password"} hint={f.id ? "Leave blank to keep the current password" : "At least 6 characters"}>
           <input type="password" value={f.password} onChange={set("password")} autoComplete="new-password" />
+        </Field>
+        <Field label="Role" hint={roles.find((r) => r.id === Number(f.role_id))?.description}>
+          <select value={f.role_id ?? 1} onChange={set("role_id")} disabled={!canManage}>{roles.map((r) => <option key={r.id} value={r.id}>{r.name.replace(/_/g, " ").toLowerCase()}</option>)}</select>
+        </Field>
+        <Field label="Status" hint={isSelf ? "You can't lock your own account" : "Locked or inactive users can't sign in"}>
+          <select value={f.status || "ACTIVE"} onChange={set("status")} disabled={!canManage || isSelf}>
+            <option value="ACTIVE">Active</option><option value="LOCKED">Locked</option><option value="INACTIVE">Inactive</option>
+          </select>
+        </Field>
+        <Field label="Linked employee" hint="Optional: gives this login self-service for that person">
+          <select value={f.personnel_id || ""} onChange={set("personnel_id")} disabled={!canManage}>
+            <option value="">— none —</option>
+            {people.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.enroll_no})</option>)}
+          </select>
         </Field>
       </div>
     </Modal>

@@ -17,6 +17,7 @@ export const POST = api(async (req) => {
   if (b.action === "login") {
     const s = login(b.username, b.password);
     if (!s) return NextResponse.json({ ok: false, error: "Invalid username or password" }, { status: 401 });
+    if (s.blocked) return NextResponse.json({ ok: false, error: `This account is ${s.blocked.toLowerCase()}. Ask an administrator to reactivate it.` }, { status: 403 });
     store.set(COOKIE, s.token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: TTL_MS / 1000 });
     return { ok: true, admin: s.admin };
   }

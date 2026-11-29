@@ -59,6 +59,12 @@ Sync logs, Re-download all logs) work for them too.
 - Reports: daily (in, out, hours, late, early-out, overtime, status), monthly summary, muster roll, CSV & print
 - Shifts (grace, early-out allowance, half-day threshold), holidays, weekly offs
 
+## Database migrations & tests
+
+- Schema changes are versioned in `migrations/`. Pending migrations run automatically on startup; to run them by hand, use `npm run migrate`.
+- `npm test` runs the automated tests (currently Layer 1: identity, organisation, credentials, topology, roles and audit) against a temporary database. It never touches `data/attendance.db`.
+- See `docs/DATABASE_SCHEMA.md` for the tables.
+
 ## Demo data
 
 `npm run seed:demo` fills an **empty** database with 84 employees in 3 branches, 3 devices and ~60 days of punches,
